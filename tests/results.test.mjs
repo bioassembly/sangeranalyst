@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerWarnings, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
+import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerWarnings, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
 import { extractCleanFasta, renderReportHtml } from '../src/scripts/sequtils.js';
 
 const alignment = [
@@ -13,6 +13,22 @@ const alignment = [
   'reverse_rc      17 GCTA 20',
 ].join('\n');
 const report = `>consensus\nACGTNRYGCTA\n\n# Identity: 9/12 (75.0%)\n# Gaps: 1/12 (8.3%)\n# Forward primer anchored span [2 - 25], trimmed 5' ---> [25].\n${alignment}\n\n# Significant secondary peaks\n# 25 21 G A 45\n`;
+
+test('authoritative spans resolve repeated sequences and carry exact original trace positions', () => {
+  const outputs = { consensus_full: '>full\nACGTACGTACGT\n', primer_trim: '>primer\nACGT\n' };
+  const model = readAssemblyAlignment({ overlap_passed: true, orientation: 'reverse', alignment: {
+    schema_version: 1, forward: 'ACGTACGTACGT', reverse: 'ACGT-CGTACGT', overlap_span: [0, 12],
+    outputs: { consensus_full: { span: [0, 12] }, primer_trim: { span: [4, 8] } },
+    conflicts: [{ column: 4, forward_position: 9, reverse_position: null, forward_phred: 25, reverse_phred: null }],
+  } }, outputs);
+  const view = assemblyOutputView(model, 'primer_trim');
+  assert.match(view.alignment.text, /^forward\s+5 ACGT 8/m);
+  assert.match(view.alignment.text, /^reverse\s+5 -CGT 7/m);
+  assert.deepEqual(view.conflicts.rows, [{ position: 1, alignmentPosition: 1, forwardPosition: 9,
+    reversePosition: null, reverseComplemented: false, forwardPhred: 25, reversePhred: null,
+    forwardBase: 'A', reverseBase: '-', consensusBase: 'A' }]);
+  assert.match(renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, model), /Consensus.*5–8/);
+});
 
 const primerReport = `>trimmed
 TTGCAAGCTTAGGC

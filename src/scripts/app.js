@@ -12,7 +12,7 @@ import {
   normalizePrimer,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
-import { extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerWarnings, displayAnalysisWarnings } from './results.js';
+import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerWarnings, displayAnalysisWarnings } from './results.js';
 
 const runState = createRunState();
 let busy = false;
@@ -524,12 +524,15 @@ async function readPrimer(target) {
   catch (error) { fieldError(input, `${target === 'F' ? 'Forward' : 'Reverse'} primer: ${error.message}`); }
 }
 
-function renderOutput(id, report) {
+function renderOutput(id, result) {
+  const key = OUTPUT_KEYS[id];
+  const report = result.outputs[key];
   const fasta = extractCleanFasta(report || '');
-  const conflicts = outputConflictSites(report, runState.result.outputs.consensus_full, id === 'primerTrim');
-  const orientation = runState.result.orientation;
-  for (const site of conflicts.rows) site.reverseComplemented = ['revcomp', 'reverse'].includes(orientation)
-    ? true : ['raw', 'complement'].includes(orientation) ? false : null;
+  const view = result.alignment ? assemblyOutputView(result.alignment, key) : null;
+  const conflicts = view?.conflicts ?? outputConflictSites(report, result.outputs.consensus_full, id === 'primerTrim');
+  if (!view && result.orientation) {
+    for (const site of conflicts.rows) site.reverseComplemented = ['revcomp', 'reverse'].includes(result.orientation);
+  }
   conflictViews.set(id, { ...conflicts, selected: 0 });
   const seqEl = document.getElementById(id);
   seqEl.innerHTML = fasta.seq ? renderConsensusHtml(fasta.fasta, conflicts.rows) : '';
@@ -537,7 +540,7 @@ function renderOutput(id, report) {
   seqEl.hidden = !fasta.seq && id !== 'strict';
   const empty = document.getElementById(`${id}Empty`);
   if (empty) empty.hidden = Boolean(fasta.seq);
-  const alignment = id === 'primerTrim' ? extractPrimerReadAlignment(report, runState.result.outputs.consensus_full) : extractReadAlignment(report);
+  const alignment = view?.alignment ?? (id === 'primerTrim' ? extractPrimerReadAlignment(report, result.outputs.consensus_full) : extractReadAlignment(report));
   document.getElementById(`${id}Report`).innerHTML = alignment.text
     ? renderAlignmentHtml(alignment.text, conflicts.rows)
     : 'No read alignment was returned for this output. Review the downloadable report and analysis warnings.';
@@ -553,8 +556,11 @@ function renderConflictControls(id) {
     return;
   }
   const site = view.rows[view.selected];
+  const readQuality = (base, quality) => base === '-' ? 'gap' : quality === null ? 'unavailable' : `Q${quality}`;
+  const quality = site.forwardPhred !== undefined
+    ? `<br>Read quality: forward ${readQuality(site.forwardBase, site.forwardPhred)}, reverse ${readQuality(site.reverseBase, site.reversePhred)}` : '';
   container.innerHTML = `<div class="conflict-toolbar">
-    <div class="conflict-description" role="status"><strong>Conflict ${view.selected + 1} of ${view.rows.length}</strong><br>Consensus base ${site.position}: ${site.forwardBase} / ${site.reverseBase} → ${site.consensusBase}</div>
+    <div class="conflict-description" role="status"><strong>Conflict ${view.selected + 1} of ${view.rows.length}</strong><br>Consensus base ${site.position}: ${site.forwardBase} / ${site.reverseBase} → ${site.consensusBase}${quality}</div>
     <div class="conflict-navigation" aria-label="Conflict navigation">
       <button type="button" class="result-btn" data-conflict-action="previous" aria-label="Previous conflict">← Previous</button>
       <button type="button" class="result-btn" data-conflict-action="next" aria-label="Next conflict">Next →</button>
@@ -631,15 +637,16 @@ document.getElementById('traceReset').addEventListener('click', () => {
 });
 
 function renderResults(result) {
-  for (const [id, key] of Object.entries(OUTPUT_KEYS)) {
-    renderOutput(id, result.outputs[key]);
+  for (const id of Object.keys(OUTPUT_KEYS)) {
+    renderOutput(id, result);
   }
-  document.getElementById('fullReadCoverage').innerHTML = renderReadCoverageHtml(result.outputs.consensus_full);
-  document.getElementById('strictReadCoverage').innerHTML = renderReadCoverageHtml(result.outputs.consensus_full, result.outputs.consensus_strict || '');
+  const { outputs, alignment, overlapPassed } = result;
+  document.getElementById('fullReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, undefined, alignment, overlapPassed);
+  document.getElementById('strictReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, outputs.consensus_strict || '', alignment, overlapPassed);
   document.getElementById('peakThreshold').textContent = `Secondary peak threshold: ${result.request.settings.secondary_peak_threshold}% of the primary peak height.`;
   document.getElementById('primerTrimTab').hidden = !result.outputs.primer_trim;
   document.getElementById('primerBindingResults').innerHTML = result.outputs.primer_trim
-    ? renderPrimerAlignmentHtml(result.outputs.primer_trim, result.outputs.consensus_full) : '';
+    ? renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, alignment, overlapPassed) : '';
   selectResultTab('strict');
   const primerStatus = document.getElementById('primerOutcome');
   const notes = primerWarnings(result);
@@ -725,6 +732,8 @@ analyzeBtn.addEventListener('click', async () => {
       request, outputs: data.outputs, warnings: Array.isArray(data.warnings) ? data.warnings : [],
       analysis: data.analysis || null,
       orientation: data.summary?.orientation || null,
+      overlapPassed: data.summary?.overlap_passed,
+      alignment: readAssemblyAlignment(data.summary, data.outputs),
     })) return;
     traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);
     document.getElementById('tracePeakStatus').hidden = data.summary?.secondary_peak_candidates?.schema_version === 1;

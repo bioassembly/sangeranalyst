@@ -2,6 +2,52 @@ import { extractCleanFasta } from './sequtils.js';
 
 const READ_ROW = /^(forward|reverse(?:_rc)?)(\s+\d+\s+)([ACGTNRYKMSWBDHV-]+)(\s+\d+\s*)$/i;
 const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const EMPTY_ALIGNMENT = { text: '', identity: '', gaps: '' };
+
+export function readAssemblyAlignment(summary, outputs) {
+  const alignment = summary?.alignment;
+  if (alignment?.schema_version !== 1) return null;
+  const { forward, reverse } = alignment;
+  const full = extractCleanFasta(outputs.consensus_full).seq;
+  const length = full.length;
+  const row = value => typeof value === 'string' && value.length === length && /^[ACGTNRYKMSWBDHV-]*$/.test(value);
+  if (!row(forward) || !row(reverse)) return null;
+
+  const bounds = span => Array.isArray(span) && span.length === 2 && span.every(Number.isSafeInteger)
+    && span[0] >= 0 && span[0] < span[1] && span[1] <= length ? { start: span[0], end: span[1] } : null;
+  const views = {};
+  for (const key of ['consensus_full', 'consensus_strict', 'primer_trim']) {
+    const view = alignment.outputs?.[key];
+    const sequence = extractCleanFasta(outputs[key]).seq;
+    const span = bounds(view?.span);
+    if (sequence && (!span || full.slice(span.start, span.end) !== sequence)) return null;
+    views[key] = { bounds: sequence ? span : null, sequence,
+      notes: Array.isArray(view?.notes) ? view.notes.filter(note => typeof note === 'string') : [] };
+  }
+  const overlap = bounds(alignment.overlap_span);
+  const conflicts = (Array.isArray(alignment.conflicts) ? alignment.conflicts : []).filter(site =>
+    overlap && Number.isSafeInteger(site?.column) && site.column >= overlap.start && site.column < overlap.end);
+  return { forward, reverse, full, views, conflicts, orientation: summary.orientation,
+    overlapPassed: summary.overlap_passed, identicalInputs: summary.identical_inputs === true,
+    primerSites: { forward: bounds(alignment.primer_sites?.forward), reverse: bounds(alignment.primer_sites?.reverse) } };
+}
+
+export function assemblyOutputView(model, key) {
+  const { bounds, sequence } = model.views[key];
+  if (!bounds) return { alignment: EMPTY_ALIGNMENT, conflicts: { available: false, rows: [] } };
+  const { start, end } = bounds;
+  const rawPosition = value => Number.isSafeInteger(value) && value > 0 ? value : null;
+  const phred = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const rows = model.conflicts.filter(site => start <= site.column && site.column < end).map(site => {
+    const position = site.column - start + 1;
+    return { position, alignmentPosition: position, reverseComplemented: false,
+      forwardPosition: rawPosition(site.forward_position), reversePosition: rawPosition(site.reverse_position),
+      forwardPhred: phred(site.forward_phred), reversePhred: phred(site.reverse_phred),
+      forwardBase: model.forward[site.column], reverseBase: model.reverse[site.column], consensusBase: sequence[position - 1] };
+  });
+  return { alignment: formatReadSlice(model.forward, model.reverse, bounds, 1, 1,
+    ['forward', model.orientation === 'revcomp' ? 'reverse_rc' : 'reverse']), conflicts: { available: true, rows } };
+}
 
 export function displayAnalysisWarnings(warnings) {
   return warnings.map(warning => /^\s*(?:WARNING:\s*)?No statistically significant overlap found between Forward and Reverse reads\b/i.test(warning)
@@ -47,17 +93,21 @@ function primerTrimBounds(report, fullReport) {
 export function extractPrimerReadAlignment(report, fullReport) {
   const bounds = primerTrimBounds(report, fullReport);
   const alignment = extractReadAlignment(fullReport);
-  const empty = { text: '', identity: '', gaps: '' };
-  if (!bounds || !alignment.text) return empty;
+  if (!bounds || !alignment.text) return EMPTY_ALIGNMENT;
   const blocks = alignment.text.split('\n\n');
   const width = blocks.reduce((sum, block) => sum + block.split('\n')[0].match(READ_ROW)[3].length, 0);
-  if (width !== extractCleanFasta(fullReport).seq.length) return empty;
+  if (width !== extractCleanFasta(fullReport).seq.length) return EMPTY_ALIGNMENT;
   const forwardRows = blocks.map(block => block.split('\n')[0].match(READ_ROW));
   const reverseRows = blocks.map(block => block.split('\n')[2].match(READ_ROW));
   const forward = forwardRows.map(row => row[3]).join('');
   const reverse = reverseRows.map(row => row[3]).join('');
-  let forwardPosition = Number(forwardRows[0][2].trim()) + forward.slice(0, bounds.start).replace(/-/g, '').length;
-  let reversePosition = Number(reverseRows[0][2].trim()) + reverse.slice(0, bounds.start).replace(/-/g, '').length;
+  return formatReadSlice(forward, reverse, bounds, Number(forwardRows[0][2]), Number(reverseRows[0][2]),
+    [forwardRows[0][1], reverseRows[0][1]]);
+}
+
+function formatReadSlice(forward, reverse, bounds, forwardStart, reverseStart, [forwardLabel, reverseLabel]) {
+  let forwardPosition = forwardStart + forward.slice(0, bounds.start).replace(/-/g, '').length;
+  let reversePosition = reverseStart + reverse.slice(0, bounds.start).replace(/-/g, '').length;
   let identity = 0, gaps = 0;
   const cropped = [];
   for (let start = bounds.start; start < bounds.end; start += 60) {
@@ -72,7 +122,7 @@ export function extractPrimerReadAlignment(report, fullReport) {
       const last = position + bases.replace(/-/g, '').length - 1;
       return `${label.padEnd(12)} ${String(position).padStart(7)} ${bases} ${Math.max(position, last)}`;
     };
-    cropped.push([row(forwardRows[0][1], forwardPosition, f), ' '.repeat(21) + markers, row(reverseRows[0][1], reversePosition, r)].join('\n'));
+    cropped.push([row(forwardLabel, forwardPosition, f), ' '.repeat(21) + markers, row(reverseLabel, reversePosition, r)].join('\n'));
     forwardPosition += f.replace(/-/g, '').length;
     reversePosition += r.replace(/-/g, '').length;
   }
@@ -127,11 +177,15 @@ export function renderAlignmentStats(alignment) {
   }).join('');
 }
 
-function mapAnnotations(report) {
+function reportReadRows(report) {
   const rows = extractReadAlignment(report).text.split('\n').map(line => line.match(READ_ROW)).filter(Boolean);
-  const forward = rows.filter(row => /^forward$/i.test(row[1])).map(row => row[3]).join('');
-  const reverse = rows.filter(row => /^reverse/i.test(row[1])).map(row => row[3]).join('');
-  const sequence = extractCleanFasta(report).seq;
+  return {
+    forward: rows.filter(row => /^forward$/i.test(row[1])).map(row => row[3]).join(''),
+    reverse: rows.filter(row => /^reverse/i.test(row[1])).map(row => row[3]).join(''),
+  };
+}
+
+function mapAnnotations(forward, reverse, sequence) {
   const marks = { forward: [], reverse: [], consensus: [] };
   if (forward.length !== sequence.length || reverse.length !== sequence.length) return marks;
   const sharedStart = Math.max(forward.search(/[^-]/), reverse.search(/[^-]/));
@@ -169,14 +223,22 @@ function renderSequenceMap(rows, length, label, selection = null) {
   return `<div class="primer-map" role="group" aria-label="${label}"><div class="sequence-map-body">${tracks}${boundaries}</div><div class="primer-map-axis"><span>${length} bp</span></div>${legend}</div>`;
 }
 
-export function renderReadCoverageHtml(report, strictReport) {
-  const rows = extractReadAlignment(report).text.split('\n').map(line => line.match(READ_ROW)).filter(Boolean);
-  const forward = rows.filter(row => row[1] === 'forward').map(row => row[3]).join('');
-  const reverse = rows.filter(row => /^reverse/i.test(row[1])).map(row => row[3]).join('');
-  const length = extractCleanFasta(report).seq.length;
+function coverageNotices(model, key, overlapPassed) {
+  const notes = [];
+  if (overlapPassed === false) notes.push('Overlap validation failed. The map shows the candidate alignment.');
+  if (model?.identicalInputs) notes.push('Both uploads are identical and provide evidence from one read.');
+  const label = { consensus_full: 'Full Merge', consensus_strict: 'High Confidence', primer_trim: 'Primer-Trimmed' }[key];
+  for (const note of model?.views[key].notes || []) notes.push(`${label} ${note}`);
+  return notes.map(note => `<p class="small coverage-note">${escapeHtml(note)}</p>`).join('');
+}
+
+export function renderReadCoverageHtml(report, strictReport, model, overlapPassed = model?.overlapPassed) {
+  const { forward, reverse } = model || reportReadRows(report);
+  const sequence = model?.full ?? extractCleanFasta(report).seq;
+  const length = sequence.length;
   if (!length || forward.length !== length || reverse.length !== length) return '';
   const coverage = [];
-  const marks = mapAnnotations(report);
+  const marks = mapAnnotations(forward, reverse, sequence);
   for (const [sequence, label, className, read] of [[forward, 'Forward →', 'read-forward', 'forward'], [reverse, 'Reverse ←', 'read-reverse', 'reverse']]) {
     const start = sequence.search(/[^-]/);
     if (start < 0) continue;
@@ -185,37 +247,44 @@ export function renderReadCoverageHtml(report, strictReport) {
   const shared = [...forward].flatMap((base, index) => base !== '-' && reverse[index] !== '-' ? [index] : []);
   const strict = extractCleanFasta(strictReport).seq;
   const overlap = shared.length ? { start: shared[0], end: shared.at(-1) + 1 } : null;
-  const selected = strictReport === undefined ? { start: 0, end: length } : strict && overlap && overlap.end - overlap.start === strict.length
+  const key = strictReport === undefined ? 'consensus_full' : 'consensus_strict';
+  const bounds = model ? model.views[key].bounds : strictReport === undefined ? { start: 0, end: length } : strict && overlap && overlap.end - overlap.start === strict.length
     && extractCleanFasta(report).seq.slice(overlap.start, overlap.end) === strict ? overlap : null;
-  coverage.push({ label: 'Consensus', start: selected?.start ?? 0, end: selected?.end ?? 0, className: 'primer-retained', marks: marks.consensus });
-  const note = strictReport === undefined || selected ? '' : `<p class="small coverage-note">${strict ? 'The high-confidence region could not be located reliably on Full merge.' : 'No high-confidence region was retained.'}</p>`;
-  return coverage.length ? renderSequenceMap(coverage, length, 'Read coverage on Full merge', selected) + note : '';
+  const rejected = overlapPassed === false;
+  coverage.push({ label: rejected && bounds ? 'Candidate sequence' : 'Consensus', start: bounds?.start ?? 0, end: bounds?.end ?? 0, className: 'primer-retained', marks: marks.consensus });
+  const note = strictReport === undefined || bounds ? '' : `<p class="small coverage-note">${strict ? 'The high-confidence region could not be located reliably on Full merge.' : 'No high-confidence region was retained.'}</p>`;
+  return renderSequenceMap(coverage, length, 'Read coverage on Full merge', rejected ? null : bounds) + note + coverageNotices(model, key, overlapPassed);
 }
 
 // Use server anchors and gapped alignments; never re-align primers in the browser.
-export function renderPrimerAlignmentHtml(report, fullReport) {
+export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPassed = model?.overlapPassed) {
   const source = String(report || '');
   const full = extractCleanFasta(fullReport).seq;
   const sites = ['Forward', 'Reverse'].flatMap(direction => {
+    if (model) {
+      const site = model.primerSites[direction.toLowerCase()];
+      return site ? [{ direction, start: site.start + 1, end: site.end }] : [];
+    }
     const match = source.match(new RegExp(`# ${direction} primer anchored span \\[(\\d+) - (\\d+)\\]`));
     if (!match) return [];
     const start = Number(match[1]), end = Number(match[2]);
     if (start < 1 || end < start || end > full.length) return [];
     return [{ direction, start, end }];
   });
-  const bounds = primerTrimBounds(report, fullReport);
+  const bounds = model ? model.views.primer_trim.bounds : primerTrimBounds(report, fullReport);
   if (!sites.length && !bounds) return '<p class="small primer-map-note">No confidently anchored primer sites were returned. Review the primer warnings.</p>';
-  const readRows = extractReadAlignment(fullReport).text.split('\n').map(line => line.match(READ_ROW)).filter(Boolean);
-  const annotations = mapAnnotations(fullReport);
+  const readRows = model || reportReadRows(fullReport);
+  const annotations = mapAnnotations(readRows.forward, readRows.reverse, full);
   const mapRows = [];
   for (const [read, label, className] of [['forward', 'Forward →', 'read-forward'], ['reverse', 'Reverse ←', 'read-reverse']]) {
-    const sequence = readRows.filter(row => row[1].toLowerCase().startsWith(read)).map(row => row[3]).join('');
+    const sequence = readRows[read];
     const start = sequence.search(/[^-]/);
     if (sequence.length === full.length && start >= 0) mapRows.push({ label, read, sequence, start, end: sequence.replace(/-+$/, '').length, className, marks: annotations[read] });
   }
   const primerRowOffset = mapRows.length;
   mapRows.push(...sites.map(site => ({ label: `Primer ${site.direction === 'Forward' ? 'F →' : 'R ←'}`, start: site.start - 1, end: site.end, className: 'primer-binding' })));
-  mapRows.push({ label: 'Consensus', start: bounds?.start ?? 0, end: bounds?.end ?? 0, className: 'primer-retained', marks: annotations.consensus });
+  const rejected = overlapPassed === false;
+  mapRows.push({ label: rejected && bounds ? 'Candidate sequence' : 'Consensus', start: bounds?.start ?? 0, end: bounds?.end ?? 0, className: 'primer-retained', marks: annotations.consensus });
   const details = sites.map((site, siteIndex) => {
     const heading = site.direction === 'Forward' ? '# Primer Forward Alignment' : '# Primer Reverse Alignment';
     const section = source.slice(source.indexOf(heading) + heading.length).split(/# Primer (?:Forward|Reverse) Alignment|# No significant secondary|# ==== Significant secondary/)[0];
@@ -269,8 +338,9 @@ export function renderPrimerAlignmentHtml(report, fullReport) {
     (candidates.length ? grouped.get(candidates[0].read) : unassigned).push(mapRows[primerRowOffset + index]);
   });
   const orderedRows = [...reads.flatMap(read => [read, ...grouped.get(read)]), ...unassigned, mapRows.at(-1)];
-  const map = renderSequenceMap(orderedRows, full.length, `Primer binding sites on the ${full.length}-base full merge`, bounds);
-  return '<p class="small primer-map-note">Positions refer to Full merge. Alignments use the unmasked assembly; the reverse primer is reverse-complemented for comparison.</p>' + map + details;
+  const map = renderSequenceMap(orderedRows, full.length, `Primer binding sites on the ${full.length}-base full merge`, rejected ? null : bounds);
+  return '<p class="small primer-map-note">Positions refer to Full merge. The reverse primer is reverse-complemented for comparison.</p>'
+    + map + coverageNotices(model, 'primer_trim', overlapPassed) + details;
 }
 
 function conflictButton(markup, site, index) {
@@ -303,7 +373,7 @@ export function extractConflictSites(report) {
   const forward = readRows.filter(row => /^forward$/i.test(row[1])).map(row => row[3]).join('');
   const reverse = readRows.filter(row => /^reverse/i.test(row[1])).map(row => row[3]).join('');
   const shared = [...forward].flatMap((base, index) => base !== '-' && reverse[index] && reverse[index] !== '-' ? [index + 1] : []);
-  const reverseComplemented = /R\.ab1_pos refers to the Reverse Complement/i.test(source) || /reverse_rc\s+\d/i.test(alignment)
+  const reverseComplemented = /R\.ab1_pos (?:refers to the Reverse Complement|counts from the last base)/i.test(source) || /reverse_rc\s+\d/i.test(alignment)
     ? true : /reverse\s+\d/i.test(alignment) ? false : null;
   const rows = [];
   let active = false;

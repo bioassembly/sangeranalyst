@@ -76,10 +76,10 @@ The backend processes each request in ~0.4 seconds, uploaded data is deleted imm
 ### **5. Inspect Results**
 Switch between the result tabs to review each final FASTA, coverage map, and read alignment. Highlighted conflicts take you to the corresponding chromatogram bases. Copy or download the sequence or complete text report, and review any warnings before using the result.
 
-You will receive 2 outputs (3 if primer included):
+Results use two tabs, plus a third if you supply primers. A tab can have an empty sequence.
 
 #### 🔹 High-Confidence Consensus  
-Derived from the overlapping region of forward–reverse alignment (statistically validated). Conflicts and gaps are reported: sequencing errors are corrected from the higher-quality strand, and heterozygous positions confirmed by secondary peaks are kept as IUPAC ambiguity codes.
+Derived from the region that passes the forward–reverse overlap check. The alignment shows conflicts and gaps, and lets you inspect both reads at a disagreement. A mixed base supported by a secondary peak can appear as an IUPAC code.
 
 #### 🔹 Full Merge  
 A full-span merge of both chromatogram alignments. This is where longer amplicons shine: on a ~1,500 bp template, ~900 bp forward and reverse reads share only ~300 bp of overlap — the Full Merge reconstructs the entire 1,500 bp span, while bases outside the overlap originate from a single read (keep that caveat in mind for conclusions). For short amplicons it is mainly useful for mapping and reference visualization.
@@ -100,6 +100,8 @@ The shared **Secondary-peak** table follows the selected tab's consensus positio
 Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
 
 Use **Copy FASTA** or **Download .fasta** for a clean sequence, or export the complete text report. **NCBI BLASTn** copies the selected FASTA and opens NCBI for pasting. Editing reads, primers, or settings disables exports until you run **Analyze** again.
+
+If the overlap check fails, Full Merge and Primer-Trimmed sequences are still available when the analysis can produce them. The maps label these as candidate sequences. The warnings and text report explain failed overlap, identical uploads, sequences made entirely of `N`s, and results where most called bases have support from only one read. Keep the text report with any sequence you plan to review later.
 
 Further interface proposals are recorded in the [improvement plan](docs/UI_IMPROVEMENT_PLAN.md).
 

@@ -353,6 +353,58 @@ test('empty consensus and clipboard failure are explained visibly', () => withPa
   assert.match(await page.locator('#status').textContent(), /Download/);
 }));
 
+test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {
+  await page.addInitScript(() => {
+    window.blastOpened = 0;
+    window.open = () => { window.blastOpened++; };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedFasta = text; } } });
+  });
+  const warning = 'WARNING: Overlap validation failed. Any Full Merge or Primer-Trimmed sequence is a candidate assembly.';
+  const full = '>full\nAAAACCCC\n';
+  const primer = '>trimmed\nAAACCC\n';
+  await assemble(page, {
+    outputs: { consensus_strict: '>empty\n', consensus_full: `${full}\n# ${warning}\n`, primer_trim: `${primer}\n# ${warning}\n` },
+    warnings: [warning], summary: { overlap_passed: false, orientation: 'revcomp', alignment: {
+      schema_version: 1, forward: 'AAAA----', reverse: '----CCCC', overlap_span: null, conflicts: [],
+      outputs: { consensus_full: { span: [0, 8], notes: ['has support from only one read at 8 of 8 called positions.'] },
+        consensus_strict: { span: null }, primer_trim: { span: [1, 7] } },
+    } },
+  });
+  assert.match(await page.locator('#server-warn').textContent(), /candidate assembly/);
+  assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isDisabled(), true);
+  for (const [key, tab, expected, map] of [['full', 'Full merge', full, '#fullReadCoverage'],
+    ['primerTrim', 'Primer trimmed', primer, '#primerBindingResults']]) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    assert.match(await page.locator(map).textContent(), /Candidate sequence/);
+    assert.match(await page.locator(map).textContent(), /Overlap validation failed/);
+    assert.equal(await page.locator(`${map} .map-selected`).count(), 0);
+    assert.equal(await page.locator(`#${key} .conflict-base`).count(), 0);
+    assert.equal((await download(page, page.locator(`.download-fasta-btn[data-target="${key}"]`))).text, expected);
+    await page.locator(`.copy-fasta-btn[data-target="${key}"]`).click();
+    assert.equal(await page.evaluate(() => window.copiedFasta), expected);
+    await page.locator(`.blast-btn[data-target="${key}"]`).click();
+    assert.match((await download(page, page.locator(`.download-btn[data-target="${key}"]`))).text, /Overlap validation failed/);
+  }
+  assert.equal(await page.evaluate(() => window.blastOpened), 2);
+}));
+
+test('all-N sequences remain exportable and identical inputs are flagged', () => withPage(async page => {
+  const strict = '>strict\nNNNN\n';
+  const notes = ['contains only Ns (no bases were called).'];
+  await assemble(page, { outputs: { consensus_strict: strict, consensus_full: strict },
+    warnings: ['WARNING: Both uploads are identical.', `WARNING: High Confidence ${notes[0]}`],
+    summary: { overlap_passed: true, identical_inputs: true, alignment: {
+      schema_version: 1, forward: 'ACGT', reverse: 'ACGT', overlap_span: [0, 4],
+      outputs: { consensus_full: { span: [0, 4], notes }, consensus_strict: { span: [0, 4], notes } },
+    } },
+  });
+  assert.match(await page.locator('#strictReadCoverage').textContent(), /Both uploads are identical/);
+  assert.match(await page.locator('#strictReadCoverage').textContent(), /contains only Ns/);
+  assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="strict"]'))).text, strict);
+  assert.equal(await page.locator('.copy-fasta-btn[data-target="strict"]').isEnabled(), true);
+  assert.equal(await page.locator('.blast-btn[data-target="strict"]').isEnabled(), true);
+}));
+
 test('mobile result actions fit the viewport', () => withPage(async page => {
   await assemble(page);
   await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
@@ -391,6 +443,7 @@ test('local Flask smoke: bundled chromatograms assemble and export', { skip: !pr
   for (const [tab, id, position] of [['High confidence', 'strict', 16], ['Full merge', 'full', 44], ['Primer trimmed', 'primerTrim', 19]]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await page.locator(`#${id} .conflict-base[data-conflict-index="1"]`).click();
+    assert.match(await page.locator(`#${id}Conflicts`).textContent(), /Read quality: forward Q\d+, reverse Q\d+/);
     assert.match(await page.locator('#traceReviewLabel').textContent(), new RegExp(`consensus base ${position}\n`));
     assert.deepEqual((await page.locator('#traceReviewLabel').textContent()).split('\n').slice(1), ['Forward .ab1: base 15', 'Reverse .ab1: base 354', 'Blue outlines mark the selected bases.']);
     assert.equal(await page.locator('#traceReviewLabel').evaluate(el => getComputedStyle(el).whiteSpace), 'pre-line');
