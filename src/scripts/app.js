@@ -437,7 +437,6 @@ const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
 const resultTraceViews = new Map();
 const primerBindingResults = document.getElementById('primerBindingResults');
 const primerTrimOutput = document.getElementById('primerTrimOutput');
-const primerChoiceStatus = document.getElementById('primerChoiceStatus');
 const sharedPeakSection = document.getElementById('sharedPeakSection');
 let traceReturnTarget = null;
 
@@ -499,7 +498,7 @@ function setResultActions(enabled) {
     const hasSequence = extractCleanFasta(report).seq.length > 0;
     button.disabled = !enabled || (id ? (button.classList.contains('copy-btn') || button.classList.contains('download-btn') ? !report : !hasSequence) : false);
   });
-  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action], [data-primer-site]').forEach(button => {
+  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action]').forEach(button => {
     button.disabled = !enabled;
   });
 }
@@ -656,7 +655,7 @@ document.getElementById('traceReset').addEventListener('click', () => {
   updateTracePeakDetail('');
 });
 
-function renderResults(result, selectedOutput) {
+function renderResults(result) {
   clearResultTraceReview();
   const { outputs, alignment, overlapPassed } = result;
   const repeatsFullMerge = primerTrimRepeatsFullMerge(outputs);
@@ -670,12 +669,11 @@ function renderResults(result, selectedOutput) {
   document.getElementById('primerTrimTab').hidden = !result.outputs.primer_trim;
   primerBindingResults.innerHTML = result.outputs.primer_trim
     ? renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, alignment, overlapPassed) : '';
-  selectResultTab(selectedOutput);
+  selectResultTab('strict');
   const primerStatus = document.getElementById('primerOutcome');
   const notice = primerTrimNotice(result, repeatsFullMerge);
   primerStatus.textContent = notice;
   primerStatus.hidden = !notice;
-  primerChoiceStatus.textContent = '';
   const banner = document.getElementById('server-warn');
   banner.textContent = displayAnalysisWarnings(result.warnings).join('\n');
   banner.hidden = result.warnings.length === 0;
@@ -684,17 +682,14 @@ function renderResults(result, selectedOutput) {
   resultsBox.style.display = 'block';
 }
 
-async function submitAnalysis(request, requestId, selectedOutput = 'strict') {
-  const { files, primers, settings, primerSelections = {} } = request;
+async function submitAnalysis(request, requestId) {
+  const { files, primers, settings } = request;
   const form = new FormData();
   form.append('fileF', files.forward);
   form.append('fileR', files.reverse);
   if (primers.forward) form.append('primerF', primers.forward);
   if (primers.reverse) form.append('primerR', primers.reverse);
   for (const [key, value] of Object.entries(settings)) form.append(key, String(value));
-  for (const [direction, site] of Object.entries(primerSelections)) {
-    form.append(direction === 'forward' ? 'primerSiteF' : 'primerSiteR', site);
-  }
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 60000);
   try {
@@ -708,12 +703,6 @@ async function submitAnalysis(request, requestId, selectedOutput = 'strict') {
     const data = await resp.json();
     if (!data.outputs || typeof data.outputs !== 'object') throw new Error('The server returned no analysis outputs. Please try again.');
     const alignment = readAssemblyAlignment(data.summary, data.outputs);
-    for (const [direction, choice] of Object.entries(primerSelections)) {
-      const site = alignment?.primerSites[direction];
-      if (!site || choice !== `${site.start},${site.end}`) {
-        throw new Error('The server could not apply that primer choice. Analyze again and try a site from the new map.');
-      }
-    }
     if (!runState.complete(requestId, {
       request, outputs: data.outputs, warnings: Array.isArray(data.warnings) ? data.warnings : [],
       analysis: data.analysis || null,
@@ -723,7 +712,7 @@ async function submitAnalysis(request, requestId, selectedOutput = 'strict') {
     })) return false;
     traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);
     document.getElementById('tracePeakStatus').hidden = data.summary?.secondary_peak_candidates?.schema_version === 1;
-    renderResults(runState.result, selectedOutput);
+    renderResults(runState.result);
     return true;
   } finally {
     clearTimeout(timeoutId);
@@ -735,32 +724,6 @@ function analysisErrorMessage(error) {
   if (error instanceof TypeError) return 'Could not reach the analysis server. Check your connection and try again.';
   return error.message || 'Analysis failed. Please try again.';
 }
-
-primerBindingResults.addEventListener('click', async event => {
-  const button = event.target.closest('button[data-primer-site]');
-  if (!button || busy || !runState.isFresh() || button.getAttribute('aria-pressed') === 'true') return;
-  const current = runState.result.request;
-  const { primerDirection, primerSite } = button.dataset;
-  const primerSelections = { ...current.primerSelections, [primerDirection]: primerSite };
-  const requestId = runState.begin({ keepResult: true });
-  setBusyState(true);
-  primerChoiceStatus.textContent = 'Updating the primer-trimmed sequence…';
-  try {
-    if (await submitAnalysis({ ...current, primerSelections }, requestId, 'primerTrim')) {
-      const length = extractCleanFasta(runState.result.outputs.primer_trim).seq.length;
-      primerChoiceStatus.textContent = `Primer choice applied. ${length} bases kept.`;
-    }
-  } catch (error) {
-    if (runState.isCurrent(requestId)) primerChoiceStatus.textContent = analysisErrorMessage(error);
-  } finally {
-    setBusyState(false);
-    setResultActions(runState.isFresh());
-    if (runState.isCurrent(requestId) && (document.activeElement === button || document.activeElement === document.body)) {
-      const target = primerBindingResults.querySelector(`[data-primer-direction="${primerDirection}"][data-primer-site="${primerSite}"]`);
-      target?.focus();
-    }
-  }
-});
 
 // Every analysis input invalidates a completed result, including paste/file mode and reset.
 uploadSection.addEventListener('input', event => {
