@@ -10,6 +10,7 @@ import {
   extractCleanFasta,
   classifyAb1Pair,
   normalizePrimer,
+  wrapFastaSeq,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
 import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
@@ -233,7 +234,20 @@ secPeakInput.addEventListener('input', () => {
 });
 
 const traceFiles = { F: null, R: null };
+const traceDownloadButtons = {
+  F: document.getElementById('traceDownloadF'),
+  R: document.getElementById('traceDownloadR'),
+};
+let renderedTraceFiles = { F: null, R: null };
 let traceRefreshGen = 0;
+
+function syncTraceDownloads() {
+  for (const [key, button] of Object.entries(traceDownloadButtons)) {
+    const file = renderedTraceFiles[key];
+    button.hidden = !file;
+    button.disabled = !file || file !== document.getElementById(`file${key}`).files[0];
+  }
+}
 
 function setInlineError(inputId, msg) {
   let el = document.getElementById(inputId + 'Err');
@@ -256,6 +270,8 @@ async function refreshTraces() {
   const f = traceFiles.F, r = traceFiles.R;
   if (!f && !r) {
     traceViewer.clear();
+    renderedTraceFiles = { F: null, R: null };
+    syncTraceDownloads();
     traceSection.style.display = 'none';
     return;
   }
@@ -279,6 +295,8 @@ async function refreshTraces() {
   tracePeakSelect.value = '';
   document.getElementById('tracePeakStatus').hidden = false;
   const overlapStats = traceViewer.setData(fwd, rev, f?.name ?? '', r?.name ?? '');
+  renderedTraceFiles = { F: fwd ? f : null, R: rev ? r : null };
+  syncTraceDownloads();
 
   const labelR = document.getElementById('traceLabelR');
   if (rev && overlapStats?.revComplemented) {
@@ -302,6 +320,7 @@ async function refreshTraces() {
 }
 
 async function validateAb1Field(inputId, which, triggerRefresh = true) {
+  syncTraceDownloads();
   invalidateResults();
   traceViewer.setPeakCandidates(null);
   const input = document.getElementById(inputId);
@@ -760,6 +779,7 @@ analyzeBtn.addEventListener('click', async () => {
       secondary_peak_threshold: Math.round(clampNumericInput(secPeakInput, 33)),
     };
     mottInput.value = settings.mottCutoff;
+    traceViewer.setMottCutoff(settings.mottCutoff);
     qPhredInput.value = settings.minPhred;
     secPeakInput.value = settings.secondary_peak_threshold;
     saveSettings();
@@ -852,6 +872,19 @@ function triggerTextDownload(content, filename) {
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+for (const [key, button] of Object.entries(traceDownloadButtons)) {
+  button.addEventListener('click', () => {
+    // A file may have changed while its chromatogram is still being parsed.
+    const file = renderedTraceFiles[key];
+    if (!file || file !== document.getElementById(`file${key}`).files[0]) return;
+    const sequence = wrapFastaSeq(traceViewer.getTrimmedBases(key));
+    if (!sequence) return;
+    const direction = key === 'F' ? 'forward' : 'reverse';
+    const id = `${sampleSlug(file.name) || 'read'}-${direction}-mott-trimmed`;
+    triggerTextDownload(`>${id}\n${sequence}\n`, `SangerAnalyst-${id}.fasta`);
+  });
 }
 
 for (const [selector, clean, download] of [

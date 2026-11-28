@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -383,6 +384,35 @@ test('upload errors keep the backend file-specific explanation', () => withPage(
   assert.equal(await page.getByRole('button', { name: 'Analyze', exact: true }).isEnabled(), true);
 }));
 
+test('chromatogram FASTA downloads use the current Mott trim and original orientation', () => withPage(async page => {
+  let analyses = 0;
+  await page.route(api, route => { analyses++; return route.abort(); });
+  await demo(page);
+  assert.match(await page.locator('#traceLabelR').textContent(), /reverse-complemented/);
+  const forward = page.getByRole('button', { name: 'Download trimmed FASTA for the forward read' });
+  const reverse = page.getByRole('button', { name: 'Download trimmed FASTA for the reverse read' });
+  async function checkRead(button, name, length, digest) {
+    const file = await download(page, button);
+    assert.equal(file.name, `SangerAnalyst-${name}-mott-trimmed.fasta`);
+    const [header, ...lines] = file.text.trimEnd().split('\n');
+    assert.equal(header, `>${name}-mott-trimmed`);
+    assert.ok(lines.every(line => /^[ACGTNRYKMSWBDHV]{1,60}$/.test(line)));
+    const sequence = lines.join('');
+    assert.equal(sequence.length, length);
+    assert.equal(createHash('sha256').update(sequence).digest('hex'), digest);
+  }
+  // FASTA bodies checked against the backend's native-orientation Mott windows.
+  await checkRead(forward, 'fwd_control-forward', 399, '656a98d04a210866115d147f13c2a196134a82ffbf4b64de4ffbaddaa5604881');
+  await checkRead(reverse, 'rev_control-reverse', 390, '555b74e321d52ee28c2d0b6c7de1f076ff9d054e7f7e421746ce4b940ed8c600');
+  await page.locator('#mottCutoff').fill('0.05');
+  await checkRead(reverse, 'rev_control-reverse', 388, '6044a134194c1cfc73fb7d6f6be6569c304836ba11aabf93a72a4fdf3dd5ae8e');
+  await page.locator('#fileF').setInputFiles([]);
+  await forward.waitFor({ state: 'hidden' });
+  await checkRead(reverse, 'rev_control-reverse', 388, '6044a134194c1cfc73fb7d6f6be6569c304836ba11aabf93a72a4fdf3dd5ae8e');
+  assert.equal(analyses, 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+}, { width: 390, height: 844 }));
+
 test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedFasta = text; } } });
@@ -403,7 +433,7 @@ test('rejected joins stay exportable with warnings in maps and reports', () => w
   for (const [key, tab, expected, map] of [['full', 'Full merge', full, '#fullReadCoverage'],
     ['primerTrim', 'Primer trimmed', primer, '#primerBindingResults']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
-    assert.match(await page.locator(map).textContent(), /Candidate sequence/);
+    assert.equal(await page.locator(`${map} .primer-map-row`).last().locator('span').first().textContent(), 'Consensus');
     assert.match(await page.locator(map).textContent(), /Overlap validation failed/);
     assert.equal(await page.locator(`${map} .map-selected`).count(), 0);
     assert.equal(await page.locator(`#${key} .conflict-base`).count(), 0);

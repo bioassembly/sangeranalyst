@@ -758,26 +758,17 @@ export function attachTraceViewer({
       }
       return map;
     };
-    if (reads.F && rawReads.F) {
-      reads.F.trimWindow = rawReads.F.qual
-        ? computeMottTrimWindow(rawReads.F.qual, mottCutoff)
-        : [0, reads.F.bases.length];
-      const spF = filterSecondaryPeaks(rawReads.F, peakCandidates.F, secPeakThreshold, false, reads.F.trimWindow);
-      reads.F.secondaryPeaks = spF;
-      reads.F.secPeakByIdx = strongestAtEachBase(spF, p => p.rawIndex);
-    }
-    if (reads.R && rawReads.R) {
-      const L = rawReads.R.bases.length;
-      const rawWindow = rawReads.R.qual ? computeMottTrimWindow(rawReads.R.qual, mottCutoff) : [0, L];
-      if (rawReads.R.qual) {
-        const [rs, re] = computeMottTrimWindow(rawReads.R.qual, mottCutoff);
-        reads.R.trimWindow = revComplemented ? [L - re, L - rs] : [rs, re];
-      } else {
-        reads.R.trimWindow = [0, L];
-      }
-      const spR = filterSecondaryPeaks(rawReads.R, peakCandidates.R, secPeakThreshold, revComplemented, rawWindow);
-      reads.R.secondaryPeaks = spR;
-      reads.R.secPeakByIdx = strongestAtEachBase(spR, p => revComplemented ? L - 1 - p.rawIndex : p.rawIndex);
+    for (const [key, raw] of Object.entries(rawReads)) {
+      if (!raw) continue;
+      const length = raw.bases.length;
+      const reversed = key === 'R' && revComplemented;
+      raw.trimWindow = raw.qual ? computeMottTrimWindow(raw.qual, mottCutoff) : [0, length];
+      const [start, end] = raw.trimWindow;
+      const display = reads[key];
+      display.trimWindow = reversed ? [length - end, length - start] : raw.trimWindow;
+      const peaks = filterSecondaryPeaks(raw, peakCandidates[key], secPeakThreshold, reversed, raw.trimWindow);
+      display.secondaryPeaks = peaks;
+      display.secPeakByIdx = strongestAtEachBase(peaks, p => reversed ? length - 1 - p.rawIndex : p.rawIndex);
     }
     const peaks = [];
     for (const [key, direction] of [['F', 'Forward'], ['R', 'Reverse']]) {
@@ -1008,12 +999,16 @@ export function attachTraceViewer({
     clearFocus,
     setMottCutoff(val) {
       const num = parseFloat(val);
-      if (!Number.isFinite(num) || num <= 0) return;
+      if (!Number.isFinite(num) || num <= 0 || num === mottCutoff) return;
       mottCutoff = num;
       if (reads.F || reads.R) {
         recomputeAnnotations();
         draw();
       }
+    },
+    getTrimmedBases(key) {
+      const read = rawReads[key];
+      return read?.trimWindow ? read.bases.slice(...read.trimWindow) : '';
     },
     setSecPeakThreshold(val) {
       const num = parseFloat(val);

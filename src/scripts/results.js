@@ -295,7 +295,7 @@ export function renderReadCoverageHtml(report, strictReport, model, overlapPasse
   const bounds = model ? model.views[key].bounds : strictReport === undefined ? { start: 0, end: length } : strict && overlap && overlap.end - overlap.start === strict.length
     && extractCleanFasta(report).seq.slice(overlap.start, overlap.end) === strict ? overlap : null;
   const rejected = overlapPassed === false;
-  coverage.push({ label: rejected && bounds ? 'Candidate sequence' : 'Consensus', start: bounds?.start ?? 0, end: bounds?.end ?? 0, className: 'primer-retained', marks: marks.consensus });
+  coverage.push({ label: 'Consensus', start: bounds?.start ?? 0, end: bounds?.end ?? 0, className: 'primer-retained', marks: marks.consensus });
   const note = strictReport === undefined || bounds ? '' : `<p class="small coverage-note">${strict ? 'The high-confidence region could not be located reliably on Full merge.' : 'No high-confidence region was retained.'}</p>`;
   return renderSequenceMap(coverage, length, 'Read coverage on Full merge', rejected ? null : bounds) + note + coverageNotices(model, key, overlapPassed);
 }
@@ -383,7 +383,7 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
     (candidates.length ? grouped.get(candidates[0].read) : unassigned).push(site);
   }
   const orderedRows = [...reads.flatMap(read => [read, ...grouped.get(read)]), ...unassigned];
-  if (bounds) orderedRows.push({ label: rejected ? 'Candidate sequence' : 'Consensus', ...bounds, className: 'primer-retained', marks: annotations.consensus });
+  if (bounds) orderedRows.push({ label: 'Consensus', ...bounds, className: 'primer-retained', marks: annotations.consensus });
   const map = renderSequenceMap(orderedRows, full.length, `Primer binding sites on the ${full.length}-base full merge`, rejected ? null : bounds);
   const reverseNote = primerRows.some(row => row.direction === 'Reverse') ? ' The reverse primer is reverse-complemented for comparison.' : '';
   return `<p class="small primer-map-note">Binding positions are shown on the Full merge sequence.${reverseNote}</p>`

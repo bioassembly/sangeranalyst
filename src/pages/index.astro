@@ -138,11 +138,17 @@ const baseCodes = [
         <div class="trace-body">
           <div class="trace-stack">
             <div class="trace-row">
-              <div class="trace-label" id="traceLabelF">Forward</div>
+              <div class="trace-row-head">
+                <div class="trace-label" id="traceLabelF">Forward</div>
+                <button id="traceDownloadF" class="trace-btn" type="button" aria-label="Download trimmed FASTA for the forward read" hidden>Download trimmed FASTA</button>
+              </div>
               <div class="trace-wrap"><canvas id="traceCanvasF" height="190"></canvas></div>
             </div>
             <div class="trace-row">
-              <div class="trace-label" id="traceLabelR">Reverse</div>
+              <div class="trace-row-head">
+                <div class="trace-label" id="traceLabelR">Reverse</div>
+                <button id="traceDownloadR" class="trace-btn" type="button" aria-label="Download trimmed FASTA for the reverse read" hidden>Download trimmed FASTA</button>
+              </div>
               <div class="trace-wrap"><canvas id="traceCanvasR" height="190"></canvas></div>
             </div>
             <div class="trace-scroll" id="traceScrollBar" aria-label="Trace position">
@@ -184,9 +190,10 @@ const baseCodes = [
           <ul class="trace-legend" aria-label="Chromatogram legend">
             <li>Base colors: <span class="trace-base-legend"><span style="color:#16a34a">A</span> <span style="color:#2563eb">C</span> <span style="color:#111827">G</span> <span style="color:#dc2626">T</span></span></li>
             <li><span class="trace-peak-symbol">◆</span> Secondary peak</li>
-            <li><span class="trace-trim-swatch" aria-hidden="true"></span> Shaded: Mott trimmed region</li>
+            <li><span class="trace-trim-swatch" aria-hidden="true"></span> Shading marks bases removed by Mott trimming</li>
             <li>Scroll to zoom, drag to pan.</li>
           </ul>
+          <span>FASTA downloads keep the original read direction.</span>
         </div>
       </div>
 
