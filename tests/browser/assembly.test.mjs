@@ -353,6 +353,16 @@ test('empty consensus and clipboard failure are explained visibly', () => withPa
   assert.match(await page.locator('#status').textContent(), /Download/);
 }));
 
+test('upload errors keep the backend file-specific explanation', () => withPage(async page => {
+  const message = 'The forward chromatogram must be no larger than 5 MB.';
+  await page.route(api, route => route.fulfill({ status: 413, json: {error: message, field: 'fileF'},
+    headers: {'access-control-allow-origin': '*'} }));
+  await demo(page);
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await status(page, message);
+  assert.equal(await page.getByRole('button', { name: 'Analyze', exact: true }).isEnabled(), true);
+}));
+
 test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {
   await page.addInitScript(() => {
     window.blastOpened = 0;

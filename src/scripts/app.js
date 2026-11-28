@@ -723,9 +723,8 @@ analyzeBtn.addEventListener('click', async () => {
     timeoutId = setTimeout(() => controller.abort(), 60000);
     const resp = await fetch(BACKEND_URL, { method: 'POST', body: form, signal: controller.signal });
     if (!resp.ok) {
-      let msg = `Server returned ${resp.status}. Please try again.`;
+      let msg = resp.status === 413 ? 'The upload is too large. Check the file limits.' : `Server returned ${resp.status}. Please try again.`;
       try { msg = (await resp.json()).error || msg; } catch { /* non-JSON server response */ }
-      if (resp.status === 413) msg = 'Upload too large — the server accepts at most 20 MB per request.';
       if (resp.status === 500) msg = 'Analysis failed on the server. Check your chromatograms and try again.';
       throw new Error(msg);
     }
