@@ -627,8 +627,8 @@ test('the binding map offers primer choices and shows a distinct sequence after 
   await tab.click();
   const primer = page.locator('#primerTrim');
   const map = page.locator('#primerBindingResults');
-  const first = map.getByRole('button', { name: 'Forward primer bases 1–4, score 8' });
-  const second = map.getByRole('button', { name: 'Forward primer bases 9–12, score 8' });
+  const first = map.getByRole('button', { name: 'F site 1, forward primer, bases 1–4, score 8' });
+  const second = map.getByRole('button', { name: 'F site 2, forward primer, bases 9–12, score 8' });
   const note = page.locator('#primerChoiceStatus');
   const downloadButton = page.locator('.download-fasta-btn[data-target="primerTrim"]');
   const raw = value => `>trimmed\n${value}\n`;
@@ -640,6 +640,8 @@ test('the binding map offers primer choices and shows a distinct sequence after 
   assert.match(await page.locator('#primerOutcome').textContent(), /See Full merge for the sequence/);
   assert.equal(await page.locator('#primerResultBlock .primer-map').count(), 1);
   assert.equal(await map.locator('.map-selected').count(), 0);
+  assert.equal(await first.locator('span').first().textContent(), 'F site 1');
+  assert.equal(await second.locator('span').first().textContent(), 'F site 2');
   assert.equal(await first.getAttribute('aria-pressed'), 'false');
   await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
   assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="full"]'))).text, `>demo_full\n${sequence}\n`);
