@@ -12,7 +12,7 @@ import {
   normalizePrimer,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
-import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerWarnings, displayAnalysisWarnings } from './results.js';
+import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimNotice, renderPrimerChoicesHtml, displayAnalysisWarnings } from './results.js';
 
 const runState = createRunState();
 let busy = false;
@@ -435,6 +435,9 @@ const RESULT_LABELS = {
 const OUTPUT_KEYS = { strict: 'consensus_strict', full: 'consensus_full', primerTrim: 'primer_trim' };
 const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
 const resultTraceViews = new Map();
+const primerChoices = document.getElementById('primerChoices');
+const primerChoiceMap = document.getElementById('primerChoiceMap');
+const primerChoiceStatus = document.getElementById('primerChoiceStatus');
 let traceReturnTarget = null;
 
 function selectResultTab(id, focus = false) {
@@ -468,14 +471,18 @@ for (const tab of resultTabs) {
 }
 
 
-function invalidateResults() {
-  const hadResult = runState.result !== null;
-  runState.invalidate();
+function clearResultTraceReview() {
   traceViewer.clearFocus();
   tracePeakSelect.value = '';
   updateTracePeakDetail('');
   document.getElementById('traceReview').hidden = true;
   traceReturnTarget = null;
+}
+
+function invalidateResults() {
+  const hadResult = runState.result !== null;
+  runState.invalidate();
+  clearResultTraceReview();
   if (hadResult) {
     resultsBox.dataset.stale = 'true';
     document.getElementById('staleResultNotice').hidden = false;
@@ -490,7 +497,7 @@ function setResultActions(enabled) {
     const hasSequence = extractCleanFasta(report).seq.length > 0;
     button.disabled = !enabled || (id ? (button.classList.contains('copy-btn') || button.classList.contains('download-btn') ? !report : !hasSequence) : false);
   });
-  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action]').forEach(button => {
+  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action], #primerChoices button').forEach(button => {
     button.disabled = !enabled;
   });
 }
@@ -647,7 +654,8 @@ document.getElementById('traceReset').addEventListener('click', () => {
   updateTracePeakDetail('');
 });
 
-function renderResults(result) {
+function renderResults(result, selectedOutput) {
+  clearResultTraceReview();
   for (const id of Object.keys(OUTPUT_KEYS)) {
     renderOutput(id, result);
   }
@@ -658,19 +666,103 @@ function renderResults(result) {
   document.getElementById('primerTrimTab').hidden = !result.outputs.primer_trim;
   document.getElementById('primerBindingResults').innerHTML = result.outputs.primer_trim
     ? renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, alignment, overlapPassed) : '';
-  selectResultTab('strict');
+  selectResultTab(selectedOutput);
   const primerStatus = document.getElementById('primerOutcome');
-  const notes = primerWarnings(result);
-  primerStatus.textContent = notes.join('\n');
-  primerStatus.hidden = notes.length === 0;
+  const notice = primerTrimNotice(result);
+  primerStatus.textContent = notice;
+  primerStatus.hidden = !notice;
+  const selections = result.request.primerSelections;
+  primerChoiceMap.innerHTML = renderPrimerChoicesHtml(alignment, selections);
+  primerChoices.hidden = !primerChoiceMap.firstElementChild;
+  document.getElementById('primerChoicesReset').hidden = !Object.keys(selections || {}).length;
+  primerChoiceStatus.textContent = '';
   const banner = document.getElementById('server-warn');
   banner.textContent = displayAnalysisWarnings(result.warnings).join('\n');
   banner.hidden = result.warnings.length === 0;
   document.getElementById('staleResultNotice').hidden = true;
   resultsBox.dataset.stale = 'false';
   resultsBox.style.display = 'block';
-  setResultActions(true);
 }
+
+async function submitAnalysis(request, requestId, selectedOutput = 'strict') {
+  const { files, primers, settings, primerSelections = {} } = request;
+  const form = new FormData();
+  form.append('fileF', files.forward);
+  form.append('fileR', files.reverse);
+  if (primers.forward) form.append('primerF', primers.forward);
+  if (primers.reverse) form.append('primerR', primers.reverse);
+  for (const [key, value] of Object.entries(settings)) form.append(key, String(value));
+  for (const [direction, site] of Object.entries(primerSelections)) {
+    form.append(direction === 'forward' ? 'primerSiteF' : 'primerSiteR', site);
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 60000);
+  try {
+    const resp = await fetch(BACKEND_URL, { method: 'POST', body: form, signal: controller.signal });
+    if (!resp.ok) {
+      let msg = resp.status === 413 ? 'The upload is too large. Check the file limits.' : `Server returned ${resp.status}. Please try again.`;
+      try { msg = (await resp.json()).error || msg; } catch { /* non-JSON server response */ }
+      if (resp.status === 500) msg = 'Analysis failed on the server. Check your chromatograms and try again.';
+      throw new Error(msg);
+    }
+    const data = await resp.json();
+    if (!data.outputs || typeof data.outputs !== 'object') throw new Error('The server returned no analysis outputs. Please try again.');
+    const alignment = readAssemblyAlignment(data.summary, data.outputs);
+    for (const [direction, choice] of Object.entries(primerSelections)) {
+      const site = alignment?.primerSites[direction];
+      if (!site || choice !== `${site.start},${site.end}`) {
+        throw new Error('The server could not apply that primer choice. Analyze again and try a site from the new map.');
+      }
+    }
+    if (!runState.complete(requestId, {
+      request, outputs: data.outputs, warnings: Array.isArray(data.warnings) ? data.warnings : [],
+      analysis: data.analysis || null,
+      orientation: data.summary?.orientation || null,
+      overlapPassed: data.summary?.overlap_passed,
+      alignment,
+    })) return false;
+    traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);
+    document.getElementById('tracePeakStatus').hidden = data.summary?.secondary_peak_candidates?.schema_version === 1;
+    renderResults(runState.result, selectedOutput);
+    return true;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function analysisErrorMessage(error) {
+  if (error.name === 'AbortError') return 'The server took longer than 60 seconds. Try again shortly.';
+  if (error instanceof TypeError) return 'Could not reach the analysis server. Check your connection and try again.';
+  return error.message || 'Analysis failed. Please try again.';
+}
+
+primerChoices.addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button || busy || !runState.isFresh() || button.getAttribute('aria-pressed') === 'true') return;
+  const current = runState.result.request;
+  const { primerDirection, primerSite } = button.dataset;
+  const primerSelections = primerDirection ? { ...current.primerSelections, [primerDirection]: primerSite } : {};
+  const requestId = runState.begin({ keepResult: true });
+  setBusyState(true);
+  primerChoiceStatus.textContent = 'Updating the primer-trimmed sequence…';
+  try {
+    if (await submitAnalysis({ ...current, primerSelections }, requestId, 'primerTrim')) {
+      const length = extractCleanFasta(runState.result.outputs.primer_trim).seq.length;
+      primerChoiceStatus.textContent = primerDirection ? `Primer choice applied. ${length} bases kept.` : 'Automatic trimming restored.';
+    }
+  } catch (error) {
+    if (runState.isCurrent(requestId)) primerChoiceStatus.textContent = analysisErrorMessage(error);
+  } finally {
+    setBusyState(false);
+    setResultActions(runState.isFresh());
+    if (runState.isCurrent(requestId) && (document.activeElement === button || document.activeElement === document.body)) {
+      const target = primerDirection
+        ? primerChoiceMap.querySelector(`[data-primer-direction="${primerDirection}"][data-primer-site="${primerSite}"]`)
+        : primerChoiceMap.querySelector('button');
+      target?.focus();
+    }
+  }
+});
 
 // Every analysis input invalidates a completed result, including paste/file mode and reset.
 uploadSection.addEventListener('input', event => {
@@ -690,7 +782,6 @@ analyzeBtn.addEventListener('click', async () => {
   const fF = document.getElementById('fileF').files[0];
   const fR = document.getElementById('fileR').files[0];
   let requestId;
-  let timeoutId;
   try {
     for (const [id, file] of [['fileF', fF], ['fileR', fR]]) {
       const input = document.getElementById(id);
@@ -721,41 +812,11 @@ analyzeBtn.addEventListener('click', async () => {
     loading.style.display = 'block';
     resultsBox.style.display = 'none';
     setStatus('Analyzing…');
-    const form = new FormData();
-    form.append('fileF', fF);
-    form.append('fileR', fR);
-    if (pF) form.append('primerF', pF);
-    if (pR) form.append('primerR', pR);
-    for (const [key, value] of Object.entries(settings)) form.append(key, String(value));
-    const controller = new AbortController();
-    timeoutId = setTimeout(() => controller.abort(), 60000);
-    const resp = await fetch(BACKEND_URL, { method: 'POST', body: form, signal: controller.signal });
-    if (!resp.ok) {
-      let msg = resp.status === 413 ? 'The upload is too large. Check the file limits.' : `Server returned ${resp.status}. Please try again.`;
-      try { msg = (await resp.json()).error || msg; } catch { /* non-JSON server response */ }
-      if (resp.status === 500) msg = 'Analysis failed on the server. Check your chromatograms and try again.';
-      throw new Error(msg);
-    }
-    const data = await resp.json();
-    if (!data.outputs || typeof data.outputs !== 'object') throw new Error('The server returned no analysis outputs. Please try again.');
-    if (!runState.complete(requestId, {
-      request, outputs: data.outputs, warnings: Array.isArray(data.warnings) ? data.warnings : [],
-      analysis: data.analysis || null,
-      orientation: data.summary?.orientation || null,
-      overlapPassed: data.summary?.overlap_passed,
-      alignment: readAssemblyAlignment(data.summary, data.outputs),
-    })) return;
-    traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);
-    document.getElementById('tracePeakStatus').hidden = data.summary?.secondary_peak_candidates?.schema_version === 1;
-    renderResults(runState.result);
-    setStatus('Analysis complete.');
+    if (await submitAnalysis(request, requestId)) setStatus('Analysis complete.');
   } catch (error) {
     if (requestId !== undefined && !runState.isCurrent(requestId)) return;
-    if (error.name === 'AbortError') setStatus('The server took longer than 60 seconds. Try again shortly.', true);
-    else if (error instanceof TypeError) setStatus('Could not reach the analysis server. Check your connection and try again.', true);
-    else setStatus(error.message || 'Analysis failed. Please try again.', true);
+    setStatus(analysisErrorMessage(error), true);
   } finally {
-    clearTimeout(timeoutId);
     loading.style.display = 'none';
     setBusyState(false);
     setResultActions(runState.isFresh());
