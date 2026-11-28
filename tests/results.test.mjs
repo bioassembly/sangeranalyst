@@ -173,39 +173,24 @@ test('a single supplied primer explains where the other trim boundary came from'
   assert.equal(primerTrimNotice(single), 'Only the forward primer was used. The other end follows the read overlap.');
 });
 
-test('primer choice rows use validated full-merge spans and score numbers', () => {
+test('the applied primer site shows mismatches and gaps at full-merge positions', () => {
   const full = 'ACGTACGTACGT';
-  const outputs = { consensus_full: `>full\n${full}\n`, primer_trim: '>trimmed\nACGT\n' };
+  const outputs = {
+    consensus_full: `>full\n${full}\n`,
+    primer_trim: '>trimmed\nACGT\n\n# Primer Forward Alignment\nconsensus       1 AC-GT     4\n                  .| ||\nprimer_f        1 TCAGT     5\n',
+  };
   const model = readAssemblyAlignment({ alignment: {
     schema_version: 1, forward: full, reverse: full,
     outputs: { consensus_full: { span: [0, 12] }, primer_trim: { span: [8, 12] } },
     primer_sites: { forward: [4, 8] },
-    primer_candidates: { forward: [
-      { span: [0, 4], score: 8 }, { span: [4, 8], score: 8 },
-      { span: [8, 12], score: '<unsafe>' }, { span: [11, 14], score: 8 },
-    ] },
+    primer_candidates: { forward: [{ span: [0, 4], score: 8 }, { span: [4, 8], score: 8 }] },
   } }, outputs);
-  assert.deepEqual(model.primerCandidates.forward, [
-    { start: 0, end: 4, score: 8 }, { start: 4, end: 8, score: 8 },
-  ]);
   const html = renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, model);
-  assert.match(html, /data-primer-site="0,4" aria-pressed="false"/);
-  assert.match(html, /data-primer-site="4,8" aria-pressed="true"/);
-  assert.match(html, /F site 1, forward primer, bases 1–4/);
-  assert.match(html, /F site 2, forward primer, bases 5–8/);
-  assert.match(html, /<span>F site 1<\/span>/);
-  assert.match(html, /<span>F site 2<\/span>/);
-  assert.match(html, /Sites with the same letter match the same primer/);
-  assert.match(html, /Score 8/);
-  assert.doesNotMatch(html, /unsafe/);
-  assert.equal((html.match(/class="primer-map-segment primer-binding"/g) || []).length, 2);
+  assert.equal((html.match(/class="primer-map-segment primer-binding"/g) || []).length, 1);
+  assert.doesNotMatch(html, /<button/);
+  assert.match(html, /map-mismatch[^>]*title="Mismatch: Full merge 5"/);
+  assert.match(html, /map-boundary-gap[^>]*title="Gap: Full merge between 6 and 7"/);
   assert.match(html, /Consensus<\/span>.*9–12/);
-
-  model.primerSites.forward = null;
-  model.views.primer_trim.bounds = null;
-  const pending = renderPrimerAlignmentHtml('', outputs.consensus_full, model);
-  assert.match(pending, /data-primer-site="0,4" aria-pressed="false"/);
-  assert.doesNotMatch(pending, /class="primer-map-segment primer-retained"/);
 });
 
 
