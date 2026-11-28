@@ -715,7 +715,6 @@ input[type="text"].text-primer {
 .trace-stack{flex:1;min-width:0}
 .trace-row{margin-bottom:10px}
 .trace-row:last-child{margin-bottom:0}
-.trace-row-head{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
 .trace-label{
   font-size:11.5px;
   font-weight:700;
@@ -972,7 +971,7 @@ pre .amb{
 }
 .results-heading { margin: 24px 0 6px; font-size: 20px; font-weight: 600; line-height: 1.4; color: var(--result-ink); }
 .result-tabs-hint { margin: 0 0 16px; color: var(--result-muted); font-size: 13px; line-height: 1.6; }
-.result-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 100%; border: 1px solid var(--result-line); border-radius: 8px 8px 0 0; overflow: hidden; background: var(--result-surface); }
+.result-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); max-width: 100%; border: 1px solid var(--result-line); border-radius: 8px 8px 0 0; overflow: hidden; background: var(--result-surface); }
 .result-tab {
   min-width: 0; min-height: 48px; padding: 12px;
   border: 0; border-right: 1px solid var(--result-line); border-bottom: 3px solid transparent; border-radius: 0;
@@ -988,6 +987,8 @@ pre .amb{
 .result-section .result-block { padding: 20px; border: 1px solid var(--result-line); border-top: 0; border-radius: 0 0 8px 8px; }
 .result-section .result-title { margin: 0 0 6px; color: var(--result-ink); font-size: 18px; font-weight: 600; line-height: 1.4; }
 .result-section .result-hint { margin: 0 0 20px; padding: 0; border: 0; background: none; color: var(--result-muted); font-size: 13px; line-height: 1.6; white-space: normal; }
+.read-fasta + .read-fasta { margin-top: 20px; }
+.analyze-row .primary:disabled { opacity: .55; cursor: default; }
 .sequence-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
 .output-label { color: var(--result-ink); font-size: 14px; font-weight: 600; }
 .result-section .result-controls { margin: 0; gap: 8px; }

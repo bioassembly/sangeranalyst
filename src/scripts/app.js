@@ -10,7 +10,6 @@ import {
   extractCleanFasta,
   classifyAb1Pair,
   normalizePrimer,
-  wrapFastaSeq,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
 import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
@@ -234,20 +233,7 @@ secPeakInput.addEventListener('input', () => {
 });
 
 const traceFiles = { F: null, R: null };
-const traceDownloadButtons = {
-  F: document.getElementById('traceDownloadF'),
-  R: document.getElementById('traceDownloadR'),
-};
-let renderedTraceFiles = { F: null, R: null };
 let traceRefreshGen = 0;
-
-function syncTraceDownloads() {
-  for (const [key, button] of Object.entries(traceDownloadButtons)) {
-    const file = renderedTraceFiles[key];
-    button.hidden = !file;
-    button.disabled = !file || file !== document.getElementById(`file${key}`).files[0];
-  }
-}
 
 function setInlineError(inputId, msg) {
   let el = document.getElementById(inputId + 'Err');
@@ -270,8 +256,6 @@ async function refreshTraces() {
   const f = traceFiles.F, r = traceFiles.R;
   if (!f && !r) {
     traceViewer.clear();
-    renderedTraceFiles = { F: null, R: null };
-    syncTraceDownloads();
     traceSection.style.display = 'none';
     return;
   }
@@ -295,8 +279,6 @@ async function refreshTraces() {
   tracePeakSelect.value = '';
   document.getElementById('tracePeakStatus').hidden = false;
   const overlapStats = traceViewer.setData(fwd, rev, f?.name ?? '', r?.name ?? '');
-  renderedTraceFiles = { F: fwd ? f : null, R: rev ? r : null };
-  syncTraceDownloads();
 
   const labelR = document.getElementById('traceLabelR');
   if (rev && overlapStats?.revComplemented) {
@@ -320,7 +302,7 @@ async function refreshTraces() {
 }
 
 async function validateAb1Field(inputId, which, triggerRefresh = true) {
-  syncTraceDownloads();
+  updateAnalyzeButton();
   invalidateResults();
   traceViewer.setPeakCandidates(null);
   const input = document.getElementById(inputId);
@@ -450,8 +432,13 @@ const resultsBox = document.getElementById('results');
 const loading = document.getElementById('loading');
 const RESULT_LABELS = {
   strict: 'high-confidence-consensus', full: 'full-merge', primerTrim: 'primer-trimmed-consensus',
+  readF: 'forward-primary', readFMixed: 'forward-iupac', readR: 'reverse-primary', readRMixed: 'reverse-iupac',
 };
-const OUTPUT_KEYS = { strict: 'consensus_strict', full: 'consensus_full', primerTrim: 'primer_trim' };
+const OUTPUT_KEYS = {
+  strict: 'consensus_strict', full: 'consensus_full', primerTrim: 'primer_trim',
+  readF: 'read_forward', readFMixed: 'read_forward_iupac', readR: 'read_reverse', readRMixed: 'read_reverse_iupac',
+};
+const READ_DIRECTIONS = { readF: 'forward', readR: 'reverse' };
 const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
 const resultTraceViews = new Map();
 const primerBindingResults = document.getElementById('primerBindingResults');
@@ -470,8 +457,11 @@ function selectResultTab(id, focus = false) {
   }
   sharedPeakSection.hidden = id === 'primerTrim' && primerTrimOutput.hidden;
   if (runState.result && !sharedPeakSection.hidden) {
-    document.getElementById('sharedPeaks').innerHTML = renderSecondaryPeaksHtml(runState.result.outputs[OUTPUT_KEYS[id]]);
-    document.getElementById('peakCoordinateContext').textContent = `Consensus positions refer to the ${chosen.textContent.toLowerCase()} sequence.`;
+    const direction = READ_DIRECTIONS[id];
+    document.getElementById('sharedPeaks').innerHTML = renderSecondaryPeaksHtml(runState.result.outputs[OUTPUT_KEYS[id]], direction);
+    document.getElementById('peakCoordinateContext').textContent = direction
+      ? `Read positions refer to the trimmed ${direction} FASTA.`
+      : `Consensus positions refer to the ${chosen.textContent.toLowerCase()} sequence.`;
   }
   if (focus) chosen.focus();
 }
@@ -522,9 +512,14 @@ function setResultActions(enabled) {
   });
 }
 
+function updateAnalyzeButton() {
+  analyzeBtn.disabled = busy || !['fileF', 'fileR'].some(id => document.getElementById(id).files.length);
+}
+
 function setBusyState(next) {
   busy = next;
   document.querySelectorAll('#uploadSection input, #uploadSection button').forEach(el => { el.disabled = next; });
+  updateAnalyzeButton();
   uploadSection.setAttribute('aria-busy', String(next));
   if (next) setResultActions(false);
 }
@@ -679,16 +674,28 @@ function renderResults(result) {
   const { outputs, alignment, overlapPassed } = result;
   const repeatsFullMerge = primerTrimRepeatsFullMerge(outputs);
   primerTrimOutput.hidden = repeatsFullMerge;
-  for (const id of Object.keys(OUTPUT_KEYS)) {
-    if (id !== 'primerTrim' || !repeatsFullMerge) renderOutput(id, result);
+  for (const id of ['strict', 'full', 'primerTrim']) {
+    if (outputs[OUTPUT_KEYS[id]] && (id !== 'primerTrim' || !repeatsFullMerge)) renderOutput(id, result);
+  }
+  for (const [id, direction] of Object.entries(READ_DIRECTIONS)) {
+    if (!outputs[OUTPUT_KEYS[id]]) continue;
+    const window = result.readWindows[direction];
+    const details = window?.length === 3 && window.every(Number.isSafeInteger)
+      ? `Original read bases ${window[0] + 1}–${window[1]} of ${window[2]}.`
+      : 'Sequence in the original read direction.';
+    document.getElementById(`${id}Details`).textContent = details;
+    for (const target of [id, `${id}Mixed`]) {
+      const fasta = extractCleanFasta(outputs[OUTPUT_KEYS[target]]);
+      document.getElementById(target).innerHTML = renderConsensusHtml(fasta.fasta);
+    }
   }
   document.getElementById('fullReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, undefined, alignment, overlapPassed);
   document.getElementById('strictReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, outputs.consensus_strict || '', alignment, overlapPassed);
   document.getElementById('peakThreshold').textContent = `Secondary peak threshold: ${result.request.settings.secondary_peak_threshold}% of the primary peak height.`;
-  document.getElementById('primerTrimTab').hidden = !result.outputs.primer_trim;
   primerBindingResults.innerHTML = result.outputs.primer_trim
     ? renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, alignment, overlapPassed) : '';
-  selectResultTab('strict');
+  for (const tab of resultTabs) tab.hidden = !outputs[OUTPUT_KEYS[tab.dataset.output]];
+  selectResultTab(resultTabs.find(tab => !tab.hidden)?.dataset.output);
   const primerStatus = document.getElementById('primerOutcome');
   const notice = primerTrimNotice(result, repeatsFullMerge);
   primerStatus.textContent = notice;
@@ -704,8 +711,8 @@ function renderResults(result) {
 async function submitAnalysis(request, requestId) {
   const { files, primers, settings } = request;
   const form = new FormData();
-  form.append('fileF', files.forward);
-  form.append('fileR', files.reverse);
+  if (files.forward) form.append('fileF', files.forward);
+  if (files.reverse) form.append('fileR', files.reverse);
   if (primers.forward) form.append('primerF', primers.forward);
   if (primers.reverse) form.append('primerR', primers.reverse);
   for (const [key, value] of Object.entries(settings)) form.append(key, String(value));
@@ -727,6 +734,7 @@ async function submitAnalysis(request, requestId) {
       analysis: data.analysis || null,
       orientation: data.summary?.orientation || null,
       overlapPassed: data.summary?.overlap_passed,
+      readWindows: { forward: data.summary?.trim_f, reverse: data.summary?.trim_r },
       alignment,
     })) return false;
     traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);
@@ -755,7 +763,7 @@ uploadSection.addEventListener('input', event => {
 uploadSection.addEventListener('change', event => { if (event.target.matches('input')) invalidateResults(); });
 
 analyzeBtn.addEventListener('click', async () => {
-  if (busy) return;
+  if (analyzeBtn.disabled) return;
   setStatus('');
   setBusyState(true);
   // Lock throughout asynchronous validation; field errors receive focus after unlock.
@@ -765,14 +773,15 @@ analyzeBtn.addEventListener('click', async () => {
   try {
     for (const [id, file] of [['fileF', fF], ['fileR', fR]]) {
       const input = document.getElementById(id);
-      if (!file) fieldError(input, 'Please select both Forward and Reverse .ab1 files.');
+      if (!file) continue;
       if (!AB1_RE.test(file.name)) fieldError(input, 'Reads must be .ab1 chromatogram files.');
       if (file.size > MAX_INPUT_BYTES) fieldError(input, 'Chromatogram files must be no larger than 5 MB.');
       const magic = new TextDecoder().decode(await file.slice(0, 4).arrayBuffer());
       if (magic !== 'ABIF') fieldError(input, 'The file is missing its ABIF chromatogram signature.');
     }
-    const pF = await readPrimer('F');
-    const pR = await readPrimer('R');
+    const paired = fF && fR;
+    const pF = paired ? await readPrimer('F') : null;
+    const pR = paired ? await readPrimer('R') : null;
     const settings = {
       mottCutoff: clampNumericInput(mottInput, 0.1),
       minPhred: Math.round(clampNumericInput(qPhredInput, 20)),
@@ -784,8 +793,8 @@ analyzeBtn.addEventListener('click', async () => {
     secPeakInput.value = settings.secondary_peak_threshold;
     saveSettings();
     const request = {
-      files: { forward: fF, reverse: fR },
-      filenames: { forward: fF.name, reverse: fR.name },
+      files: { ...(fF && { forward: fF }), ...(fR && { reverse: fR }) },
+      filenames: { forward: fF?.name, reverse: fR?.name },
       primers: { forward: pF, reverse: pR },
       settings,
     };
@@ -847,7 +856,11 @@ loadDemoBtn?.addEventListener('click', async () => {
   }
 });
 
-function getSampleSlug() { return sampleSlug(runState.result?.request.filenames.forward || 'sample'); }
+function getSampleSlug(id) {
+  const direction = READ_DIRECTIONS[id.replace(/Mixed$/, '')] || 'forward';
+  const filenames = runState.result.request.filenames;
+  return sampleSlug(filenames[direction] || filenames.reverse || filenames.forward || 'sample');
+}
 
 const copyTimers = new WeakMap();
 
@@ -874,19 +887,6 @@ function triggerTextDownload(content, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-for (const [key, button] of Object.entries(traceDownloadButtons)) {
-  button.addEventListener('click', () => {
-    // A file may have changed while its chromatogram is still being parsed.
-    const file = renderedTraceFiles[key];
-    if (!file || file !== document.getElementById(`file${key}`).files[0]) return;
-    const sequence = wrapFastaSeq(traceViewer.getTrimmedBases(key));
-    if (!sequence) return;
-    const direction = key === 'F' ? 'forward' : 'reverse';
-    const id = `${sampleSlug(file.name) || 'read'}-${direction}-mott-trimmed`;
-    triggerTextDownload(`>${id}\n${sequence}\n`, `SangerAnalyst-${id}.fasta`);
-  });
-}
-
 for (const [selector, clean, download] of [
   ['.copy-fasta-btn', true, false], ['.download-fasta-btn', true, true],
   ['.copy-btn', false, false], ['.download-btn', false, true],
@@ -897,7 +897,7 @@ for (const [selector, clean, download] of [
     const report = runState.result.outputs[OUTPUT_KEYS[id]] || '';
     const content = clean ? extractCleanFasta(report).fasta : report;
     if (!content) return;
-    if (download) triggerTextDownload(content, `SangerAnalyst-${getSampleSlug()}-${RESULT_LABELS[id]}.${clean ? 'fasta' : 'txt'}`);
+    if (download) triggerTextDownload(content, `SangerAnalyst-${getSampleSlug(id)}-${RESULT_LABELS[id]}.${clean ? 'fasta' : 'txt'}`);
     else flashCopied(btn, content);
   }));
 }

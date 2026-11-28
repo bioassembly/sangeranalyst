@@ -7,6 +7,10 @@ const baseCodes = [
   ['K', 'G / T'], ['M', 'A / C'], ['B', 'C / G / T'],
   ['D', 'A / G / T'], ['H', 'A / C / T'], ['V', 'A / C / G'], ['N', 'Any base'],
 ];
+const readTabs = [
+  { id: 'readF', label: 'Forward read' },
+  { id: 'readR', label: 'Reverse read' },
+];
 ---
 
 <BaseLayout>
@@ -38,13 +42,13 @@ const baseCodes = [
           </div>
         </div>
         <div class="drop-hint">
-          Tip: drag &amp; drop one or both <code>.ab1</code> files onto this card to auto-pair Forward &amp; Reverse reads.
+          Select or drop one <code>.ab1</code> file for read analysis or two for a consensus.
         </div>
 
         <div class="row">
           <div style="flex:1">
             <div class="primer-header">
-              <label id="primerF-label" for="primerF-text">Forward primer (optional, .fasta)</label>
+              <label id="primerF-label" for="primerF-text">Forward primer (optional for paired reads)</label>
               <div class="primer-actions">
                 <button class="toggle-btn" data-target="F" type="button" title="Switch between paste sequence and upload file" aria-label="Toggle Forward primer input mode">📁</button>
                 <button class="reset-btn" data-target="F" type="button" title="Clear Forward primer" aria-label="Clear Forward primer">⨉</button>
@@ -55,7 +59,7 @@ const baseCodes = [
           </div>
           <div style="flex:1">
             <div class="primer-header">
-              <label id="primerR-label" for="primerR-text">Reverse primer (optional, .fasta)</label>
+              <label id="primerR-label" for="primerR-text">Reverse primer (optional for paired reads)</label>
               <div class="primer-actions">
                 <button class="toggle-btn" data-target="R" type="button" title="Switch between paste sequence and upload file" aria-label="Toggle Reverse primer input mode">📁</button>
                 <button class="reset-btn" data-target="R" type="button" title="Clear Reverse primer" aria-label="Clear Reverse primer">⨉</button>
@@ -109,7 +113,7 @@ const baseCodes = [
         </div>
 
         <div class="analyze-row">
-          <button class="primary" id="analyzeBtn" type="button">Analyze</button>
+          <button class="primary" id="analyzeBtn" type="button" disabled>Analyze</button>
           <button class="secondary" id="loadDemoBtn" type="button" title="Load the bundled control dataset">Try demo data</button>
         </div>
         <div id="loading" style="display:none; text-align:center; margin-top:20px;">
@@ -138,17 +142,11 @@ const baseCodes = [
         <div class="trace-body">
           <div class="trace-stack">
             <div class="trace-row">
-              <div class="trace-row-head">
-                <div class="trace-label" id="traceLabelF">Forward</div>
-                <button id="traceDownloadF" class="trace-btn" type="button" aria-label="Download trimmed FASTA for the forward read" hidden>Download trimmed FASTA</button>
-              </div>
+              <div class="trace-label" id="traceLabelF">Forward</div>
               <div class="trace-wrap"><canvas id="traceCanvasF" height="190"></canvas></div>
             </div>
             <div class="trace-row">
-              <div class="trace-row-head">
-                <div class="trace-label" id="traceLabelR">Reverse</div>
-                <button id="traceDownloadR" class="trace-btn" type="button" aria-label="Download trimmed FASTA for the reverse read" hidden>Download trimmed FASTA</button>
-              </div>
+              <div class="trace-label" id="traceLabelR">Reverse</div>
               <div class="trace-wrap"><canvas id="traceCanvasR" height="190"></canvas></div>
             </div>
             <div class="trace-scroll" id="traceScrollBar" aria-label="Trace position">
@@ -193,19 +191,21 @@ const baseCodes = [
             <li><span class="trace-trim-swatch" aria-hidden="true"></span> Shading marks bases removed by Mott trimming</li>
             <li>Scroll to zoom, drag to pan.</li>
           </ul>
-          <span>FASTA downloads keep the original read direction.</span>
         </div>
       </div>
 
       <div class="result-section" id="results" style="display:none">
         <h3 class="results-heading">Analysis results</h3>
-        <p class="result-tabs-hint">Choose an output to view its sequence and alignment. Secondary-peak detection is shared below.</p>
+        <p class="result-tabs-hint">Secondary-peak results below follow the selected tab.</p>
         <p id="staleResultNotice" role="status" hidden>Inputs changed. Run Analyze again to update these results before exporting or inspecting traces.</p>
         <div id="server-warn" class="server-warn" role="alert" hidden></div>
-        <div class="result-tabs" role="tablist" aria-label="Consensus outputs">
+        <div class="result-tabs" role="tablist" aria-label="Analysis outputs">
           <button id="strictTab" class="result-tab" role="tab" aria-selected="true" aria-controls="strictPanel" data-output="strict" type="button">High confidence</button>
           <button id="fullTab" class="result-tab" role="tab" aria-selected="false" aria-controls="fullPanel" data-output="full" tabindex="-1" type="button">Full merge</button>
           <button id="primerTrimTab" class="result-tab" role="tab" aria-selected="false" aria-controls="primerResultBlock" data-output="primerTrim" tabindex="-1" type="button" hidden>Primer trimmed</button>
+          {readTabs.map(({ id, label }) => (
+            <button id={`${id}Tab`} class="result-tab" role="tab" aria-selected="false" aria-controls={`${id}Panel`} data-output={id} tabindex="-1" type="button" hidden>{label}</button>
+          ))}
         </div>
         <div id="strictPanel" class="result-block" data-output-panel="strict" role="tabpanel" aria-labelledby="strictTab" tabindex="0">
           <h4 class="result-title">High-confidence consensus</h4>
@@ -377,6 +377,34 @@ const baseCodes = [
             </div>
           </div>
         </div>
+        {readTabs.map(({ id, label }) => (
+          <div id={`${id}Panel`} class="result-block" data-output-panel={id} role="tabpanel" aria-labelledby={`${id}Tab`} tabindex="0" hidden>
+            <h4 class="result-title">{label}</h4>
+            <p id={`${id}Details`} class="result-hint"></p>
+            {[
+              { target: id, title: 'Primary calls' },
+              { target: `${id}Mixed`, title: 'Mixed bases (IUPAC)' },
+            ].map(({ target, title }) => (
+              <section class="read-fasta" aria-labelledby={`${target}Heading`}>
+                <div class="sequence-toolbar">
+                  <h5 id={`${target}Heading`} class="alignment-title">{title}</h5>
+                  <div class="result-controls">
+                    <button class="result-btn result-btn-primary copy-fasta-btn" data-target={target} type="button">Copy FASTA</button>
+                    <button class="result-btn result-btn-primary download-fasta-btn" data-target={target} type="button">Download .fasta</button>
+                  </div>
+                </div>
+                <pre id={target} class="sequence-output" aria-labelledby={`${target}Heading`} tabindex="0"></pre>
+              </section>
+            ))}
+            <div class="report-actions">
+              <span class="report-label">Read analysis report</span>
+              <div class="result-controls">
+                <button class="result-btn copy-btn" data-target={id} type="button">Copy Report</button>
+                <button class="result-btn download-btn" data-target={id} type="button">Download Report (.txt)</button>
+              </div>
+            </div>
+          </div>
+        ))}
         <section id="sharedPeakSection" class="peak-section shared-peaks" aria-labelledby="peakHeading">
           <h4 id="peakHeading" class="result-title">Secondary-peak detection</h4>
           <p class="small"><span id="peakCoordinateContext"></span></p>
@@ -390,7 +418,7 @@ const baseCodes = [
     <div class="how">
       <h3>How Does It Work?</h3>
       <p class="small" style="margin-top:8px">
-        SangerAnalyst trims low-quality regions with Mott's algorithm, verifies the forward–reverse overlap is statistically real, aligns the reads and builds a quality-weighted consensus — sequencing errors are corrected from the higher-quality strand, while disagreements corroborated by secondary peaks are kept as IUPAC ambiguity codes. Primer &amp; off-target regions are then trimmed away for a clean final report. <br/><br/> Powered by Biopython — trusted library for sequence processing and alignment.
+        SangerAnalyst trims poor-quality ends and screens each chromatogram for secondary peaks. Each read has a FASTA with primary calls and a FASTA with mixed-base codes. With two reads, SangerAnalyst also aligns the pair, checks the overlap, and builds a consensus. Optional primers can trim the consensus.
       </p>
     </div>
 
@@ -403,7 +431,7 @@ const baseCodes = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Applied Biosystems <code>.ab1</code> chromatogram files for the forward and reverse reads. Primers are optional — upload them as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or paste the sequence directly.</p>
+            <p>Upload one Applied Biosystems <code>.ab1</code> chromatogram for read analysis or two for a consensus. For paired reads, you can upload optional primers as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or paste the sequence directly.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -430,7 +458,7 @@ const baseCodes = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes. Secondary peaks above your threshold that corroborate a forward–reverse disagreement are called as IUPAC ambiguity codes (R, Y, K, M, S, W) in the consensus — the same principle behind PolyPhred-style mutation detection.</p>
+            <p>The Mixed bases FASTA uses IUPAC codes for peaks that meet the threshold at a passing base call. In a paired consensus, a secondary peak can support a mixed call when the reads disagree. Review the trace when interpreting these signals.</p>
           </div>
         </details>
         <details class="faq-item">
