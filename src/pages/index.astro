@@ -195,7 +195,6 @@ const baseCodes = [
         <p class="result-tabs-hint">Choose an output to view its sequence and alignment. Secondary-peak detection is shared below.</p>
         <p id="staleResultNotice" role="status" hidden>Inputs changed. Run Analyze again to update these results before exporting or inspecting traces.</p>
         <div id="server-warn" class="server-warn" role="alert" hidden></div>
-        <p id="primerOutcome" class="small" style="white-space:pre-line" hidden></p>
         <div class="result-tabs" role="tablist" aria-label="Consensus outputs">
           <button id="strictTab" class="result-tab" role="tab" aria-selected="true" aria-controls="strictPanel" data-output="strict" type="button">High confidence</button>
           <button id="fullTab" class="result-tab" role="tab" aria-selected="false" aria-controls="fullPanel" data-output="full" tabindex="-1" type="button">Full merge</button>
@@ -314,7 +313,14 @@ const baseCodes = [
 
         <div id="primerResultBlock" class="result-block" data-output-panel="primerTrim" role="tabpanel" aria-labelledby="primerTrimTab" tabindex="0" hidden>
           <h4 class="result-title">Primer-trimmed consensus</h4>
-          <p class="result-hint">Consensus after primer trimming. Any fallback trimming is flagged above.</p>
+          <p id="primerOutcome" class="server-warn" hidden></p>
+          <section id="primerChoices" class="primer-choices" aria-labelledby="primerChoicesTitle" hidden>
+            <h4 id="primerChoicesTitle" class="alignment-title">Choose a primer site</h4>
+            <p class="coordinate-note">The primer fits more than one place. Choose a row to update the trim. Base positions are on Full merge.</p>
+            <div id="primerChoiceMap"></div>
+            <button id="primerChoicesReset" class="result-btn" type="button" hidden>Use automatic trimming</button>
+            <p id="primerChoiceStatus" class="coordinate-note" role="status"></p>
+          </section>
           <div class="sequence-toolbar">
             <span class="output-label">Consensus sequence (FASTA)</span>
             <div class="result-controls">
@@ -343,7 +349,7 @@ const baseCodes = [
               </button>
             </div>
           </div>
-          <p id="primerTrimEmpty" class="small" hidden>No primer-trimmed sequence is available. Check primer matches in the full report.</p>
+          <p id="primerTrimEmpty" class="small" hidden>No sequence is available here. See the Full merge tab.</p>
           <pre id="primerTrim" class="sequence-output" aria-label="Primer-trimmed consensus FASTA" tabindex="0"></pre>
           <div class="sequence-footer">
             <span class="small">Sequence direction: 5′ → 3′</span>

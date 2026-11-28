@@ -5,7 +5,10 @@ export function createRunState() {
   let fresh = false;
   return {
     get result() { return result; },
-    begin() { fresh = false; return ++generation; },
+    begin({ keepResult = false } = {}) {
+      if (!keepResult) fresh = false;
+      return ++generation;
+    },
     invalidate() { generation++; fresh = false; },
     isCurrent(id) { return id === generation; },
     isFresh() { return fresh; },

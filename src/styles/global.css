@@ -1029,6 +1029,21 @@ pre .amb{
 .primer-map-track { position: relative; height: 16px; border-radius: 3px; background: var(--result-line); overflow: hidden; }
 .primer-map-segment { position: absolute; height: 100%; min-width: 2px; border-radius: 3px; }
 .primer-binding { background: #7652aa; }
+.primer-choices { margin: 10px 0 18px; }
+.primer-choice-group { margin: 10px 0; }
+.primer-choice-group h5 { margin: 0 0 4px; color: var(--result-ink); font-size: 13px; font-weight: 600; }
+.primer-choice-list { display: grid; gap: 4px; max-height: 200px; overflow: auto; }
+.result-section .primer-choice {
+  width: 100%;
+  grid-template-columns: 94px minmax(0, 1fr) 62px;
+  margin: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.result-section .primer-choice:focus-visible { outline-offset: -2px; }
+.result-section .primer-choice[aria-pressed="true"] { background: #edf4ff; border-color: var(--result-accent); color: var(--result-accent); }
+#primerChoicesReset[hidden] { display: none; }
+#primerChoiceStatus { margin-top: 4px; }
 .primer-retained { background: #1d5d88; }
 .read-forward { background: #2672a5; }
 .read-reverse { background: #20796e; }

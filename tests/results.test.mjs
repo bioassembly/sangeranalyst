@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerWarnings, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
+import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderPrimerChoicesHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
 import { extractCleanFasta, renderReportHtml } from '../src/scripts/sequtils.js';
 
 const alignment = [
@@ -132,24 +132,29 @@ test('alignment highlights differences and gaps without shifting columns or mark
 
 const result = {
   request: { primers: { forward: 'ACGTACGTAC', reverse: 'ACGTACGTAC' } },
-  outputs: { primer_trim: report },
+  outputs: { primer_trim: report, consensus_full: report },
+  overlapPassed: true,
   analysis: { primer_outcomes: {
     forward: { status: 'matched', message: 'Forward primer anchored span [2 - 25], trimmed 5′.' },
     reverse: { status: 'matched', message: 'Reverse primer anchored span [408 - 428].' },
   } },
 };
-test('successful primer coordinates are hidden but failures and fallback boundaries remain visible', () => {
-  assert.deepEqual(primerWarnings(result), []);
+test('a missing primer match is explained without repeating report coordinates', () => {
+  assert.equal(primerTrimNotice(result), '');
   const fallback = structuredClone(result);
   fallback.analysis.primer_outcomes.reverse = { status: 'fallback', message: 'Reverse primer did not anchor; fallback boundaries used.' };
-  assert.deepEqual(primerWarnings(fallback), ['Reverse primer did not anchor; fallback boundaries used.']);
-  fallback.request.primers = { forward: null, reverse: null };
-  assert.deepEqual(primerWarnings(fallback), []);
+  assert.equal(primerTrimNotice(fallback), 'Only the forward primer was used. The reverse primer had no single usable match. The other end follows the read overlap.');
 });
 
-test('older API primer fallback notes remain visible without routine coordinate messages', () => {
-  const legacy = { ...result, analysis: null, outputs: { primer_trim: report + '# Reverse primer is not confidently match, falling back to consensus strict trim.\n' } };
-  assert.deepEqual(primerWarnings(legacy), ['Reverse primer is not confidently match, falling back to consensus strict trim.']);
+test('older reports distinguish an unused primer from the sequence that was kept', () => {
+  const legacy = { ...result, analysis: null, outputs: { ...result.outputs, primer_trim: '>trimmed\nACGTNRYGCTA\n\n# Forward primer not matched.\n' } };
+  assert.equal(primerTrimNotice(legacy), 'No primer was used for trimming. This sequence matches Full merge.');
+  legacy.outputs.primer_trim = '>trimmed\nACGT\n';
+  assert.equal(primerTrimNotice(legacy), 'No primer was used for trimming. This sequence keeps the part covered by both reads.');
+  legacy.outputs.primer_trim = '>trimmed\n\n# Forward primer not matched.\n';
+  assert.equal(primerTrimNotice(legacy), 'No primer could be used to trim this result.');
+  delete legacy.outputs.primer_trim;
+  assert.equal(primerTrimNotice(legacy), '');
 });
 
 test('masked N and IUPAC highlighting does not change the exported FASTA', () => {
@@ -161,19 +166,33 @@ test('masked N and IUPAC highlighting does not change the exported FASTA', () =>
 });
 
 
-test('a single supplied primer retains the omitted-end fallback explanation from the report', () => {
+test('a single supplied primer explains where the other trim boundary came from', () => {
   const single = structuredClone(result);
   single.request.primers.reverse = null;
   single.analysis.primer_outcomes.reverse = { status: 'omitted', message: 'Reverse primer not supplied.' };
-  single.outputs.primer_trim += '# No reverse primer file / empty, falling back to consensus strict trim.\n';
-  assert.deepEqual(primerWarnings(single), ['No reverse primer file / empty, falling back to consensus strict trim.']);
+  assert.equal(primerTrimNotice(single), 'Only the forward primer was used. The other end follows the read overlap.');
 });
 
-test('structured fallback messages avoid duplicating the same failure in report comments', () => {
-  const fallback = structuredClone(result);
-  fallback.analysis.primer_outcomes.reverse = { status: 'fallback', message: 'Reverse primer did not anchor confidently.' };
-  fallback.outputs.primer_trim += '# Reverse primer is not confidently match, falling back to consensus strict trim.\n';
-  assert.deepEqual(primerWarnings(fallback), ['Reverse primer did not anchor confidently.']);
+test('primer choice rows use validated full-merge spans and score numbers', () => {
+  const full = 'ACGTACGTACGT';
+  const model = readAssemblyAlignment({ alignment: {
+    schema_version: 1, forward: full, reverse: full,
+    outputs: { consensus_full: { span: [0, 12] } },
+    primer_candidates: { forward: [
+      { span: [0, 4], score: 8 }, { span: [4, 8], score: 8 },
+      { span: [8, 12], score: '<unsafe>' }, { span: [11, 14], score: 8 },
+    ] },
+  } }, { consensus_full: `>full\n${full}\n` });
+  assert.deepEqual(model.primerCandidates.forward, [
+    { start: 0, end: 4, score: 8 }, { start: 4, end: 8, score: 8 },
+  ]);
+  const html = renderPrimerChoicesHtml(model, { forward: '4,8' });
+  assert.match(html, /data-primer-site="0,4" aria-pressed="false"/);
+  assert.match(html, /data-primer-site="4,8" aria-pressed="true"/);
+  assert.match(html, /Bases 5–8/);
+  assert.match(html, /Score 8/);
+  assert.doesNotMatch(html, /unsafe/);
+  assert.equal(renderPrimerChoicesHtml(null), '');
 });
 
 

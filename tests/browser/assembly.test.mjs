@@ -589,11 +589,84 @@ test('primer fallback is visible beside the final sequence while successful coor
       reverse: { status: 'matched', message: 'Reverse primer matched.' },
     } },
   });
-  assert.match(await page.locator('#primerOutcome').textContent(), /No forward primer anchor/);
-  assert.doesNotMatch(await page.locator('#primerOutcome').textContent(), /Reverse primer matched/);
   await page.getByRole('tab', { name: 'Primer trimmed', exact: true }).click();
+  assert.equal(await page.locator('#primerOutcome').isVisible(), true);
+  assert.match(await page.locator('#primerOutcome').textContent(), /Only the reverse primer was used. The forward primer had no single usable match./);
   assert.equal(await page.locator('#primerTrimReport').isVisible(), true);
 }));
+
+test('primer site choices update the sequence, alignment and exports and preserve a previous result if rejected', () => withPage(async page => {
+  const postedSites = [];
+  let rejectFirstSite = false;
+  await page.route(api, async route => {
+    const postedSite = route.request().postData().match(/name="primerSiteF"\r\n\r\n([^\r]+)/)?.[1];
+    postedSites.push(postedSite);
+    const headers = { 'access-control-allow-origin': '*' };
+    if (rejectFirstSite && postedSite === '0,4') {
+      return route.fulfill({ status: 422, json: { error: 'That choice leaves no sequence between the trim boundaries.' }, headers });
+    }
+    const primerSite = postedSite ? postedSite.split(',').map(Number) : null;
+    const start = primerSite?.[1] || 0;
+    const primerReport = `>trimmed\n${sequence.slice(start)}\n\n# Result for ${start}\n`;
+    return route.fulfill({ json: {
+      outputs: { ...fixture.outputs, primer_trim: primerReport },
+      warnings: [],
+      summary: { overlap_passed: true, alignment: {
+        schema_version: 1, forward: sequence, reverse: sequence, overlap_span: [0, sequence.length],
+        outputs: { consensus_full: { span: [0, sequence.length] }, consensus_strict: { span: [0, sequence.length] },
+          primer_trim: { span: [start, sequence.length] } },
+        primer_sites: { forward: primerSite },
+        primer_candidates: { forward: [{ span: [0, 4], score: 8 }, { span: [8, 12], score: 8 }] },
+      } },
+    }, headers });
+  });
+  await demo(page);
+  await page.locator('#analyzeBtn').click();
+  await status(page, 'Analysis complete.');
+  const tab = page.getByRole('tab', { name: 'Primer trimmed' });
+  await tab.click();
+  const primer = page.locator('#primerTrim');
+  const first = page.getByRole('button', { name: 'Bases 1–4 Score 8' });
+  const second = page.getByRole('button', { name: 'Bases 9–12 Score 8' });
+  const note = page.locator('#primerChoiceStatus');
+  const reset = page.locator('#primerChoicesReset');
+  const downloadButton = page.locator('.download-fasta-btn[data-target="primerTrim"]');
+  const raw = value => `>trimmed\n${value}\n`;
+  assert.equal(await primer.textContent(), raw(sequence));
+  assert.match(await page.locator('#primerOutcome').textContent(), /This sequence matches Full merge/);
+  assert.equal(await first.getAttribute('aria-pressed'), 'false');
+  assert.equal(await reset.isVisible(), false);
+  await second.focus();
+  await page.keyboard.press('Enter');
+  await note.getByText('Primer choice applied. 8 bases kept.').waitFor();
+  assert.equal(await tab.getAttribute('aria-selected'), 'true');
+  assert.equal(await second.getAttribute('aria-pressed'), 'true');
+  assert.equal(await second.evaluate(button => button === document.activeElement), true);
+  assert.equal(await primer.textContent(), raw(sequence.slice(12)));
+  assert.equal((await download(page, downloadButton)).text, raw(sequence.slice(12)));
+  assert.match(await page.locator('#primerTrimReport').textContent(), /^forward\s+13 /m);
+
+  await second.click();
+  assert.deepEqual(postedSites, [undefined, '8,12']);
+  rejectFirstSite = true;
+  await first.click();
+  await note.getByText('That choice leaves no sequence between the trim boundaries.').waitFor();
+  assert.equal(await second.getAttribute('aria-pressed'), 'true');
+  assert.equal(await primer.textContent(), raw(sequence.slice(12)));
+  assert.equal(await downloadButton.isEnabled(), true);
+  rejectFirstSite = false;
+  await first.click();
+  await note.getByText('Primer choice applied. 16 bases kept.').waitFor();
+  assert.equal(await first.getAttribute('aria-pressed'), 'true');
+  assert.equal(await primer.textContent(), raw(sequence.slice(4)));
+  await reset.click();
+  await note.getByText('Automatic trimming restored.').waitFor();
+  assert.equal(await first.getAttribute('aria-pressed'), 'false');
+  assert.equal(await primer.textContent(), raw(sequence));
+  assert.equal(await reset.isVisible(), false);
+  await page.locator('#qPhred').fill('21');
+  assert.equal(await first.isDisabled(), true);
+}, { width: 390, height: 844 }));
 
 test('repeated copy restores its original label', () => withPage(async page => {
   await page.clock.install();
@@ -624,7 +697,7 @@ test('primer-trimmed FASTA shows only the retained read alignment', () => withPa
   assert.doesNotMatch(await page.locator('#results').textContent(), /anchored span/);
   assert.match(await page.locator('#primerTrimReport').textContent(), /forward\s+5 ACGTACGTACGT 16/);
   assert.doesNotMatch(await page.locator('#primerTrimReport').textContent(), /forward\s+1 /);
-  assert.match(await page.locator('#primerResultBlock .coordinate-note').textContent(), /Only the retained sequence/);
+  assert.match(await page.locator('#primerResultBlock > .alignment-block > .coordinate-note').textContent(), /Only the retained sequence/);
   const fasta = await download(page, page.locator('.download-fasta-btn[data-target="primerTrim"]'));
   assert.equal(fasta.text, '>trimmed\nACGTRYSWACGT\n');
   const raw = await download(page, page.locator('.download-btn[data-target="primerTrim"]'));
@@ -743,6 +816,7 @@ test('invalid primer stays visible and receives focus after validation', () => w
 test('a missing primer at one end keeps its fallback trimming warning visible', () => withPage(async page => {
   const singlePrimer = {
     ...fixture,
+    summary: { ...fixture.summary, overlap_passed: true },
     outputs: { ...fixture.outputs, primer_trim: '>trimmed\nACGTACGTACGT\n\n# Forward primer anchored span [2 - 25].\n# No reverse primer file / empty, falling back to consensus strict trim.\n' },
     analysis: { primer_outcomes: {
       forward: { status: 'matched', message: 'Forward primer anchored span [2 - 25].' },
@@ -754,8 +828,9 @@ test('a missing primer at one end keeps its fallback trimming warning visible', 
   await page.getByRole('button', { name: 'Clear Reverse primer', exact: true }).click();
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await status(page, 'Analysis complete.');
+  await page.getByRole('tab', { name: 'Primer trimmed' }).click();
   assert.equal(await page.locator('#primerOutcome').isVisible(), true);
-  assert.match(await page.locator('#primerOutcome').textContent(), /falling back/);
+  assert.match(await page.locator('#primerOutcome').textContent(), /Only the forward primer was used. The other end follows the read overlap./);
   assert.doesNotMatch(await page.locator('#results').textContent(), /anchored span/);
 }));
 

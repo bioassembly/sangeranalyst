@@ -58,9 +58,19 @@ export function readAssemblyAlignment(summary, outputs) {
   const overlap = bounds(alignment.overlap_span);
   const conflicts = (Array.isArray(alignment.conflicts) ? alignment.conflicts : []).filter(site =>
     overlap && Number.isSafeInteger(site?.column) && site.column >= overlap.start && site.column < overlap.end);
+  const primerCandidates = {};
+  for (const direction of ['forward', 'reverse']) {
+    const found = alignment.primer_candidates?.[direction];
+    if (!Array.isArray(found)) continue;
+    const candidates = found.flatMap(candidate => {
+      const span = bounds(candidate?.span);
+      return span && Number.isFinite(candidate.score) ? [{ ...span, score: candidate.score }] : [];
+    });
+    if (candidates.length > 1) primerCandidates[direction] = candidates;
+  }
   const uncalled = uncalledTraceSites(full, forward, reverse, summary);
   return { forward, reverse, full, views, conflicts, uncalled, orientation: summary.orientation,
-    overlapPassed: summary.overlap_passed, identicalInputs: summary.identical_inputs === true,
+    overlapPassed: summary.overlap_passed, identicalInputs: summary.identical_inputs === true, primerCandidates,
     primerSites: { forward: bounds(alignment.primer_sites?.forward), reverse: bounds(alignment.primer_sites?.reverse) } };
 }
 
@@ -443,23 +453,46 @@ export function outputConflictSites(report, fullReport, primerTrimmed = false) {
     .map(row => ({ ...row, position: row.position - bounds.start, alignmentPosition: row.alignmentPosition - bounds.start })) };
 }
 
-// Routine successful primer coordinates stay in downloadable reports. Fallbacks
-// and failed matches remain visible, including responses from older APIs.
-export function primerWarnings(result) {
-  if (!result.request.primers.forward && !result.request.primers.reverse) return [];
-  const failures = Object.entries(result.analysis?.primer_outcomes || {})
-    .filter(([, outcome]) => outcome && !['matched', 'omitted'].includes(outcome.status));
-  const reportNotes = String(result.outputs.primer_trim || '').split(/\r?\n/)
-    .filter(line => /^#/.test(line) && /warning|fallback|falling back|not found|not detected|not match|upstream/i.test(line))
-    .map(line => line.replace(/^#\s*/, ''));
-  // Structured "omitted" outcomes do not describe the fallback trimming at that
-  // end. Keep report explanations for those ends, without duplicating failures
-  // already explained by structured metadata for the same primer direction.
-  const additionalNotes = reportNotes.filter(note => !failures.some(([direction]) => note.toLowerCase().includes(direction.toLowerCase())));
-  return [...new Set([
-    ...failures.map(([, outcome]) => outcome.message || 'A primer did not anchor confidently. Review the report before using the sequence.'),
-    ...additionalNotes,
-  ])];
+export function primerTrimNotice(result) {
+  const report = result.outputs.primer_trim;
+  if (!report) return '';
+  const sequence = extractCleanFasta(report).seq;
+  if (!sequence) return 'No primer could be used to trim this result.';
+  const used = ['forward', 'reverse'].filter(direction => {
+    if (result.alignment) return Boolean(result.alignment.primerSites[direction]);
+    const status = result.analysis?.primer_outcomes?.[direction]?.status;
+    return status ? status === 'matched' : new RegExp(`^# ${direction} primer anchored span`, 'im').test(report);
+  });
+  if (used.length === 2) return '';
+  if (!used.length) {
+    const full = extractCleanFasta(result.outputs.consensus_full).seq;
+    const reason = sequence === full ? 'This sequence matches Full merge.'
+      : result.overlapPassed ? 'This sequence keeps the part covered by both reads.'
+      : 'See the map below for the bases kept.';
+    return `No primer was used for trimming. ${reason}`;
+  }
+  const other = used[0] === 'forward' ? 'reverse' : 'forward';
+  const reason = result.request.primers[other] ? ` The ${other} primer had no single usable match.` : '';
+  const boundary = result.overlapPassed ? ' The other end follows the read overlap.' : '';
+  return `Only the ${used[0]} primer was used.${reason}${boundary}`;
+}
+
+export function renderPrimerChoicesHtml(model, selections) {
+  return Object.entries(model?.primerCandidates || {}).map(([direction, candidates]) => {
+    const label = direction === 'forward' ? 'Forward primer' : 'Reverse primer';
+    const rows = candidates.map(({ start, end, score }) => {
+      const span = `${start},${end}`;
+      const selected = selections?.[direction] === span;
+      const left = 100 * start / model.full.length;
+      const width = 100 * (end - start) / model.full.length;
+      return `<button type="button" class="result-btn primer-map-row primer-choice" data-primer-direction="${direction}" data-primer-site="${span}" aria-pressed="${selected}">
+        <span>Bases ${start + 1}–${end}</span><span class="primer-map-track" aria-hidden="true"><span class="primer-map-segment primer-binding" style="left:${left}%;width:${width}%"></span></span><span>Score ${score}</span>
+      </button>`;
+    }).join('');
+    return `<div class="primer-choice-group" role="group" aria-label="${label} sites">
+      <h5>${label}</h5><div class="primer-choice-list">${rows}</div>
+    </div>`;
+  }).join('');
 }
 
 
