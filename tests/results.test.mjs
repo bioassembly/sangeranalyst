@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderPrimerChoicesHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
+import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
 import { extractCleanFasta, renderReportHtml } from '../src/scripts/sequtils.js';
 
 const alignment = [
@@ -94,7 +94,7 @@ test('primer map handles fallback ends, missing alignments, and invalid anchors 
   assert.doesNotMatch(renderPrimerAlignmentHtml(single, primerFull), /Primer R ←/);
   assert.match(renderPrimerAlignmentHtml('# Forward primer anchored span [1 - 4]', primerFull), /did not include a base alignment/);
   for (const source of ['', '# Forward primer anchored span [0 - 4]', '# Reverse primer anchored span [19 - 999]']) {
-    assert.match(renderPrimerAlignmentHtml(source, primerFull), /No confidently anchored primer sites/);
+    assert.match(renderPrimerAlignmentHtml(source, primerFull), /No primer binding sites to display/);
     assert.doesNotMatch(renderPrimerAlignmentHtml(source, primerFull), /primer-map-track/);
   }
   const reverseOnly = primerReport.replace(/# Forward primer anchored span[^\n]*\n/, '');
@@ -132,7 +132,7 @@ test('alignment highlights differences and gaps without shifting columns or mark
 
 const result = {
   request: { primers: { forward: 'ACGTACGTAC', reverse: 'ACGTACGTAC' } },
-  outputs: { primer_trim: report, consensus_full: report },
+  outputs: { primer_trim: report, consensus_full: report.replace('ACGTNRYGCTA', 'TTACGTNRYGCTAGG') },
   overlapPassed: true,
   analysis: { primer_outcomes: {
     forward: { status: 'matched', message: 'Forward primer anchored span [2 - 25], trimmed 5′.' },
@@ -147,8 +147,8 @@ test('a missing primer match is explained without repeating report coordinates',
 });
 
 test('older reports distinguish an unused primer from the sequence that was kept', () => {
-  const legacy = { ...result, analysis: null, outputs: { ...result.outputs, primer_trim: '>trimmed\nACGTNRYGCTA\n\n# Forward primer not matched.\n' } };
-  assert.equal(primerTrimNotice(legacy), 'No primer was used for trimming. This sequence matches Full merge.');
+  const legacy = { ...result, analysis: null, outputs: { consensus_full: report, primer_trim: '>trimmed\nACGTNRYGCTA\n\n# Forward primer not matched.\n' } };
+  assert.equal(primerTrimNotice(legacy), 'No primer trim was applied. See Full merge for the sequence.');
   legacy.outputs.primer_trim = '>trimmed\nACGT\n';
   assert.equal(primerTrimNotice(legacy), 'No primer was used for trimming. This sequence keeps the part covered by both reads.');
   legacy.outputs.primer_trim = '>trimmed\n\n# Forward primer not matched.\n';
@@ -175,24 +175,33 @@ test('a single supplied primer explains where the other trim boundary came from'
 
 test('primer choice rows use validated full-merge spans and score numbers', () => {
   const full = 'ACGTACGTACGT';
+  const outputs = { consensus_full: `>full\n${full}\n`, primer_trim: '>trimmed\nACGT\n' };
   const model = readAssemblyAlignment({ alignment: {
     schema_version: 1, forward: full, reverse: full,
-    outputs: { consensus_full: { span: [0, 12] } },
+    outputs: { consensus_full: { span: [0, 12] }, primer_trim: { span: [8, 12] } },
+    primer_sites: { forward: [4, 8] },
     primer_candidates: { forward: [
       { span: [0, 4], score: 8 }, { span: [4, 8], score: 8 },
       { span: [8, 12], score: '<unsafe>' }, { span: [11, 14], score: 8 },
     ] },
-  } }, { consensus_full: `>full\n${full}\n` });
+  } }, outputs);
   assert.deepEqual(model.primerCandidates.forward, [
     { start: 0, end: 4, score: 8 }, { start: 4, end: 8, score: 8 },
   ]);
-  const html = renderPrimerChoicesHtml(model, { forward: '4,8' });
+  const html = renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, model);
   assert.match(html, /data-primer-site="0,4" aria-pressed="false"/);
   assert.match(html, /data-primer-site="4,8" aria-pressed="true"/);
-  assert.match(html, /Bases 5–8/);
+  assert.match(html, /Forward primer bases 5–8/);
   assert.match(html, /Score 8/);
   assert.doesNotMatch(html, /unsafe/);
-  assert.equal(renderPrimerChoicesHtml(null), '');
+  assert.equal((html.match(/class="primer-map-segment primer-binding"/g) || []).length, 2);
+  assert.match(html, /Consensus<\/span>.*9–12/);
+
+  model.primerSites.forward = null;
+  model.views.primer_trim.bounds = null;
+  const pending = renderPrimerAlignmentHtml('', outputs.consensus_full, model);
+  assert.match(pending, /data-primer-site="0,4" aria-pressed="false"/);
+  assert.doesNotMatch(pending, /class="primer-map-segment primer-retained"/);
 });
 
 
@@ -371,10 +380,10 @@ test('coverage bars mark mixed bases, mismatches, internal gaps and Ns without c
   assert.match(html, /class="map-site map-mixed"[^>]*title="Mixed base: Full merge 3"/);
   assert.match(html, /class="map-site map-mismatch"[^>]*title="Mismatch: Full merge 4"/);
   assert.match(html, /class="map-site map-gap"[^>]*title="Gap: Full merge 5"/);
-  const tracks = [...html.matchAll(/<div class="primer-map-track">([\s\S]*?)<\/div>/g)].map(match => match[1]);
-  assert.doesNotMatch(tracks[0], /map-gap/);
-  assert.match(tracks[1], /map-gap/);
-  assert.doesNotMatch(tracks[2], /map-gap/);
+  const rows = [...html.matchAll(/<div class="primer-map-row">([\s\S]*?)<\/div>/g)].map(match => match[1]);
+  assert.doesNotMatch(rows[0], /map-gap/);
+  assert.match(rows[1], /map-gap/);
+  assert.doesNotMatch(rows[2], /map-gap/);
   assert.match(html, /class="map-site map-uncalled"[^>]*title="Uncalled base: Full merge 6"/);
   assert.doesNotMatch(html, /title="Gap: Full merge [12](?:–|\")/);
   assert.match(html, /class="map-selected" style="left:0%;width:100%"/);

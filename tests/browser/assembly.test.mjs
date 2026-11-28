@@ -583,7 +583,7 @@ test('malformed demo primer preserves the current files and fresh results', () =
 test('primer fallback is visible beside the final sequence while successful coordinates stay out of view', () => withPage(async page => {
   await assemble(page, {
     ...fixture,
-    outputs: { ...fixture.outputs, primer_trim: report + '# Forward primer not found; using fallback.\n' },
+    outputs: { ...fixture.outputs, primer_trim: report.replace(sequence, sequence.slice(0, -4)) + '# Forward primer not found; using fallback.\n' },
     analysis: { primer_outcomes: {
       forward: { status: 'fallback', message: 'No forward primer anchor; full sequence retained.' },
       reverse: { status: 'matched', message: 'Reverse primer matched.' },
@@ -595,7 +595,7 @@ test('primer fallback is visible beside the final sequence while successful coor
   assert.equal(await page.locator('#primerTrimReport').isVisible(), true);
 }));
 
-test('primer site choices update the sequence, alignment and exports and preserve a previous result if rejected', () => withPage(async page => {
+test('the binding map offers primer choices and shows a distinct sequence after selection', () => withPage(async page => {
   const postedSites = [];
   let rejectFirstSite = false;
   await page.route(api, async route => {
@@ -626,16 +626,25 @@ test('primer site choices update the sequence, alignment and exports and preserv
   const tab = page.getByRole('tab', { name: 'Primer trimmed' });
   await tab.click();
   const primer = page.locator('#primerTrim');
-  const first = page.getByRole('button', { name: 'Bases 1–4 Score 8' });
-  const second = page.getByRole('button', { name: 'Bases 9–12 Score 8' });
+  const map = page.locator('#primerBindingResults');
+  const first = map.getByRole('button', { name: 'Forward primer bases 1–4, score 8' });
+  const second = map.getByRole('button', { name: 'Forward primer bases 9–12, score 8' });
   const note = page.locator('#primerChoiceStatus');
-  const reset = page.locator('#primerChoicesReset');
   const downloadButton = page.locator('.download-fasta-btn[data-target="primerTrim"]');
   const raw = value => `>trimmed\n${value}\n`;
-  assert.equal(await primer.textContent(), raw(sequence));
-  assert.match(await page.locator('#primerOutcome').textContent(), /This sequence matches Full merge/);
+  assert.equal(await primer.isVisible(), false);
+  assert.equal(await downloadButton.isVisible(), false);
+  assert.equal(await page.locator('#primerTrimReport').isVisible(), false);
+  assert.equal(await page.locator('.shared-peaks').isVisible(), false);
+  assert.equal(await page.locator('.download-btn[data-target="primerTrim"]').isEnabled(), true);
+  assert.match(await page.locator('#primerOutcome').textContent(), /See Full merge for the sequence/);
+  assert.equal(await page.locator('#primerResultBlock .primer-map').count(), 1);
+  assert.equal(await map.locator('.map-selected').count(), 0);
   assert.equal(await first.getAttribute('aria-pressed'), 'false');
-  assert.equal(await reset.isVisible(), false);
+  await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
+  assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="full"]'))).text, `>demo_full\n${sequence}\n`);
+  assert.equal(await page.locator('.shared-peaks').isVisible(), true);
+  await tab.click();
   await second.focus();
   await page.keyboard.press('Enter');
   await note.getByText('Primer choice applied. 8 bases kept.').waitFor();
@@ -643,6 +652,8 @@ test('primer site choices update the sequence, alignment and exports and preserv
   assert.equal(await second.getAttribute('aria-pressed'), 'true');
   assert.equal(await second.evaluate(button => button === document.activeElement), true);
   assert.equal(await primer.textContent(), raw(sequence.slice(12)));
+  assert.equal(await primer.isVisible(), true);
+  assert.equal(await page.locator('.shared-peaks').isVisible(), true);
   assert.equal((await download(page, downloadButton)).text, raw(sequence.slice(12)));
   assert.match(await page.locator('#primerTrimReport').textContent(), /^forward\s+13 /m);
 
@@ -659,11 +670,9 @@ test('primer site choices update the sequence, alignment and exports and preserv
   await note.getByText('Primer choice applied. 16 bases kept.').waitFor();
   assert.equal(await first.getAttribute('aria-pressed'), 'true');
   assert.equal(await primer.textContent(), raw(sequence.slice(4)));
-  await reset.click();
-  await note.getByText('Automatic trimming restored.').waitFor();
-  assert.equal(await first.getAttribute('aria-pressed'), 'false');
-  assert.equal(await primer.textContent(), raw(sequence));
-  assert.equal(await reset.isVisible(), false);
+  assert.deepEqual(postedSites, [undefined, '8,12', '0,4', '0,4']);
+  assert.equal(await page.getByRole('button', { name: 'Use automatic trimming' }).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.locator('#qPhred').fill('21');
   assert.equal(await first.isDisabled(), true);
 }, { width: 390, height: 844 }));
@@ -697,7 +706,7 @@ test('primer-trimmed FASTA shows only the retained read alignment', () => withPa
   assert.doesNotMatch(await page.locator('#results').textContent(), /anchored span/);
   assert.match(await page.locator('#primerTrimReport').textContent(), /forward\s+5 ACGTACGTACGT 16/);
   assert.doesNotMatch(await page.locator('#primerTrimReport').textContent(), /forward\s+1 /);
-  assert.match(await page.locator('#primerResultBlock > .alignment-block > .coordinate-note').textContent(), /Only the retained sequence/);
+  assert.match(await page.locator('#primerTrimOutput .alignment-block > .coordinate-note').textContent(), /Only the retained sequence/);
   const fasta = await download(page, page.locator('.download-fasta-btn[data-target="primerTrim"]'));
   assert.equal(fasta.text, '>trimmed\nACGTRYSWACGT\n');
   const raw = await download(page, page.locator('.download-btn[data-target="primerTrim"]'));

@@ -314,58 +314,54 @@ const baseCodes = [
         <div id="primerResultBlock" class="result-block" data-output-panel="primerTrim" role="tabpanel" aria-labelledby="primerTrimTab" tabindex="0" hidden>
           <h4 class="result-title">Primer-trimmed consensus</h4>
           <p id="primerOutcome" class="server-warn" hidden></p>
-          <section id="primerChoices" class="primer-choices" aria-labelledby="primerChoicesTitle" hidden>
-            <h4 id="primerChoicesTitle" class="alignment-title">Choose a primer site</h4>
-            <p class="coordinate-note">The primer fits more than one place. Choose a row to update the trim. Base positions are on Full merge.</p>
-            <div id="primerChoiceMap"></div>
-            <button id="primerChoicesReset" class="result-btn" type="button" hidden>Use automatic trimming</button>
-            <p id="primerChoiceStatus" class="coordinate-note" role="status"></p>
-          </section>
-          <div class="sequence-toolbar">
-            <span class="output-label">Consensus sequence (FASTA)</span>
-            <div class="result-controls">
-              <button class="result-btn result-btn-primary copy-fasta-btn" data-target="primerTrim" type="button">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <rect x="9" y="9" width="13" height="13" rx="2"/>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                </svg>
-                Copy FASTA
-              </button>
-              <button class="result-btn result-btn-primary download-fasta-btn" data-target="primerTrim" type="button">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                  <path d="M7 10l5 5 5-5"/>
-                  <path d="M12 15V3"/>
-                </svg>
-                Download .fasta
-              </button>
-              <button class="result-btn blast-btn" data-target="primerTrim" data-program="blastn" type="button" title="Open NCBI's nucleotide search with this sequence">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
-                NCBI BLASTn
-              </button>
-              <button class="result-btn blast-btn" data-target="primerTrim" data-program="blastx" type="button" title="Search proteins using a translation of this DNA sequence">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
-                NCBI BLASTx
-              </button>
-            </div>
-          </div>
-          <p id="primerTrimEmpty" class="small" hidden>No sequence is available here. See the Full merge tab.</p>
-          <pre id="primerTrim" class="sequence-output" aria-label="Primer-trimmed consensus FASTA" tabindex="0"></pre>
-          <div class="sequence-footer">
-            <span class="small">Sequence direction: 5′ → 3′</span>
-          </div>
-          <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
-          <section class="alignment-block primer-bindings" aria-labelledby="primerBindingTitle">
+          <section class="primer-bindings" aria-labelledby="primerBindingTitle">
             <h4 id="primerBindingTitle" class="alignment-title">Primer binding sites</h4>
+            <p id="primerChoiceStatus" class="coordinate-note" role="status"></p>
             <div id="primerBindingResults"></div>
           </section>
-          <div class="alignment-block">
-            <h4 class="alignment-title">Read alignment after primer trimming</h4>
-            <p class="small coordinate-note">Only the retained sequence is shown. Read positions refer to the quality-trimmed, oriented reads.</p>
-            <dl id="primerTrimAlignmentStats" class="alignment-stats"></dl>
-            <div id="primerTrimConflicts" class="conflict-review"></div>
-            <pre id="primerTrimReport" class="alignment-output" aria-label="Read alignment after primer trimming" tabindex="0"></pre>
-            <div class="alignment-key" aria-label="Base highlighting legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
+          <div id="primerTrimOutput">
+            <div class="sequence-toolbar">
+              <span class="output-label">Consensus sequence (FASTA)</span>
+              <div class="result-controls">
+                <button class="result-btn result-btn-primary copy-fasta-btn" data-target="primerTrim" type="button">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <rect x="9" y="9" width="13" height="13" rx="2"/>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                  </svg>
+                  Copy FASTA
+                </button>
+                <button class="result-btn result-btn-primary download-fasta-btn" data-target="primerTrim" type="button">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <path d="M7 10l5 5 5-5"/>
+                    <path d="M12 15V3"/>
+                  </svg>
+                  Download .fasta
+                </button>
+                <button class="result-btn blast-btn" data-target="primerTrim" data-program="blastn" type="button" title="Open NCBI's nucleotide search with this sequence">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
+                  NCBI BLASTn
+                </button>
+                <button class="result-btn blast-btn" data-target="primerTrim" data-program="blastx" type="button" title="Search proteins using a translation of this DNA sequence">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
+                  NCBI BLASTx
+                </button>
+              </div>
+            </div>
+            <p id="primerTrimEmpty" class="small" hidden>No sequence is available here. See the Full merge tab.</p>
+            <pre id="primerTrim" class="sequence-output" aria-label="Primer-trimmed consensus FASTA" tabindex="0"></pre>
+            <div class="sequence-footer">
+              <span class="small">Sequence direction: 5′ → 3′</span>
+            </div>
+            <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
+            <div class="alignment-block">
+              <h4 class="alignment-title">Read alignment after primer trimming</h4>
+              <p class="small coordinate-note">Only the retained sequence is shown. Read positions refer to the quality-trimmed, oriented reads.</p>
+              <dl id="primerTrimAlignmentStats" class="alignment-stats"></dl>
+              <div id="primerTrimConflicts" class="conflict-review"></div>
+              <pre id="primerTrimReport" class="alignment-output" aria-label="Read alignment after primer trimming" tabindex="0"></pre>
+              <div class="alignment-key" aria-label="Base highlighting legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
+            </div>
           </div>
           <div class="report-actions">
             <span class="report-label">Complete analysis report</span>
@@ -375,7 +371,7 @@ const baseCodes = [
             </div>
           </div>
         </div>
-        <section class="peak-section shared-peaks" aria-labelledby="peakHeading">
+        <section id="sharedPeakSection" class="peak-section shared-peaks" aria-labelledby="peakHeading">
           <h4 id="peakHeading" class="result-title">Secondary-peak detection</h4>
           <p class="small"><span id="peakCoordinateContext"></span></p>
           <p id="peakThreshold" class="small"></p>
