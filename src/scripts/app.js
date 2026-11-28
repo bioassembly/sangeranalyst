@@ -434,7 +434,7 @@ const RESULT_LABELS = {
 };
 const OUTPUT_KEYS = { strict: 'consensus_strict', full: 'consensus_full', primerTrim: 'primer_trim' };
 const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
-const conflictViews = new Map();
+const resultTraceViews = new Map();
 let traceReturnTarget = null;
 
 function selectResultTab(id, focus = false) {
@@ -490,7 +490,7 @@ function setResultActions(enabled) {
     const hasSequence = extractCleanFasta(report).seq.length > 0;
     button.disabled = !enabled || (id ? (button.classList.contains('copy-btn') || button.classList.contains('download-btn') ? !report : !hasSequence) : false);
   });
-  resultsBox.querySelectorAll('.conflict-base, [data-conflict-action]').forEach(button => {
+  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action]').forEach(button => {
     button.disabled = !enabled;
   });
 }
@@ -536,9 +536,10 @@ function renderOutput(id, result) {
   if (!view && result.orientation) {
     for (const site of conflicts.rows) site.reverseComplemented = ['revcomp', 'reverse'].includes(result.orientation);
   }
-  conflictViews.set(id, { ...conflicts, selected: 0 });
+  const uncalled = view?.uncalled ?? [];
+  resultTraceViews.set(id, { ...conflicts, uncalled, selected: 0 });
   const seqEl = document.getElementById(id);
-  seqEl.innerHTML = fasta.seq ? renderConsensusHtml(fasta.fasta, conflicts.rows) : '';
+  seqEl.innerHTML = fasta.seq ? renderConsensusHtml(fasta.fasta, conflicts.rows, uncalled) : '';
   if (id === 'strict' && !fasta.seq) seqEl.textContent = 'No high-confidence consensus sequence could be made.';
   seqEl.hidden = !fasta.seq && id !== 'strict';
   const empty = document.getElementById(`${id}Empty`);
@@ -552,7 +553,7 @@ function renderOutput(id, result) {
 }
 
 function renderConflictControls(id) {
-  const view = conflictViews.get(id);
+  const view = resultTraceViews.get(id);
   const container = document.getElementById(`${id}Conflicts`);
   if (!view.rows.length) {
     container.innerHTML = `<p>${view.available ? 'No conflicting bases in the shared read overlap.' : 'Trace navigation is unavailable for this report.'}</p>`;
@@ -575,24 +576,25 @@ function renderConflictControls(id) {
   }
 }
 
-function inspectConflict(id, index, source) {
-  if (busy || !runState.isFresh()) return;
-  const view = conflictViews.get(id);
-  const site = view?.rows[index];
+function inspectResultBase(id, site, source, conflictIndex) {
   if (!site) return;
+  const uncalled = conflictIndex === undefined;
   const focused = traceViewer.focusPositions({ forward: site.forwardPosition, reverse: site.reversePosition }, site.reverseComplemented);
   if (!focused) {
-    setStatus('Could not locate this conflict in the loaded chromatograms. Review its read positions in the downloaded report.', true);
+    setStatus(uncalled ? 'The chromatogram position for this uncalled base is unavailable.'
+      : 'Could not locate this conflict in the loaded chromatograms. Review its read positions in the downloaded report.', true);
     return;
   }
   tracePeakSelect.value = '';
   updateTracePeakDetail('');
-  view.selected = index;
-  renderConflictControls(id);
+  if (!uncalled) {
+    resultTraceViews.get(id).selected = conflictIndex;
+    renderConflictControls(id);
+  }
   const label = resultTabs.find(tab => tab.dataset.output === id).textContent;
   const positions = [focused.forward && `Forward .ab1: base ${focused.forward}`, focused.reverse && `Reverse .ab1: base ${focused.reverse}`].filter(Boolean);
   document.getElementById('traceReviewLabel').textContent = [
-    `${label}: consensus base ${site.position}`,
+    `${label}: consensus base ${site.position}${uncalled ? ' (N)' : ''}`,
     ...positions,
     'Blue outlines mark the selected bases.',
   ].join('\n');
@@ -605,15 +607,21 @@ function inspectConflict(id, index, source) {
 }
 
 resultsBox.addEventListener('click', event => {
-  const button = event.target.closest('.conflict-base, [data-conflict-action]');
+  const button = event.target.closest('.conflict-base, .uncalled-base, [data-conflict-action]');
   if (!button || busy || !runState.isFresh()) return;
   const id = button.closest('[data-output-panel]')?.dataset.outputPanel;
-  const view = conflictViews.get(id);
-  if (!view?.rows.length) return;
+  const view = resultTraceViews.get(id);
+  if (!view) return;
+  if (button.dataset.uncalledIndex !== undefined) {
+    inspectResultBase(id, view.uncalled[Number(button.dataset.uncalledIndex)], button);
+    return;
+  }
+  if (!view.rows.length) return;
   if (button.dataset.conflictIndex !== undefined) {
-    inspectConflict(id, Number(button.dataset.conflictIndex), button);
+    const index = Number(button.dataset.conflictIndex);
+    inspectResultBase(id, view.rows[index], button, index);
   } else if (button.dataset.conflictAction === 'inspect') {
-    inspectConflict(id, view.selected, button);
+    inspectResultBase(id, view.rows[view.selected], button, view.selected);
   } else {
     const action = button.dataset.conflictAction;
     view.selected = (view.selected + (action === 'next' ? 1 : -1) + view.rows.length) % view.rows.length;
@@ -839,21 +847,28 @@ for (const [selector, clean, download] of [
   }));
 }
 
-document.querySelectorAll('.blast-btn').forEach(button => button.addEventListener('click', async () => {
+document.querySelectorAll('.blast-btn').forEach(button => button.addEventListener('click', () => {
   if (!runState.isFresh() || busy) return;
-  const id = button.dataset.target;
-  const { fasta, seq } = extractCleanFasta(runState.result.outputs[OUTPUT_KEYS[id]]);
-  if (!seq) return;
-  // Open on the user's click, before awaiting clipboard permission, so browsers
-  // do not treat the new tab as an unsolicited popup. No sequence is submitted.
-  window.open('https://blast.ncbi.nlm.nih.gov/Blast.cgi?PROGRAM=blastn&PAGE_TYPE=BlastSearch', '_blank', 'noopener,noreferrer');
-  const status = document.getElementById(`${id}BlastStatus`);
-  try {
-    await navigator.clipboard.writeText(fasta);
-    status.textContent = 'FASTA copied. Paste it into the NCBI BLAST query field.';
-  } catch {
-    status.textContent = 'NCBI BLAST opened. Clipboard access was unavailable; download the FASTA and upload it there.';
+  const { target, program } = button.dataset;
+  const { fasta } = extractCleanFasta(runState.result.outputs[OUTPUT_KEYS[target]]);
+  if (!fasta) return;
+  // Load the editable query form. POST keeps the FASTA out of the address bar.
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = 'https://blast.ncbi.nlm.nih.gov/blast/Blast.cgi';
+  form.target = '_blank';
+  form.rel = 'noopener noreferrer';
+  form.hidden = true;
+  for (const [name, value] of Object.entries({ PAGE_TYPE: 'BlastSearch', PROGRAM: program, QUERY: fasta })) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.append(input);
   }
+  document.body.append(form);
+  form.submit();
+  form.remove();
 }));
 
 // ==================== MODALS (FEEDBACK, SUPPORT, DANA QR) ===================

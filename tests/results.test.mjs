@@ -30,6 +30,27 @@ test('authoritative spans resolve repeated sequences and carry exact original tr
   assert.match(renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, model), /Consensus.*5–8/);
 });
 
+test('uncalled consensus bases map to original reads across overhangs, gaps and output crops', () => {
+  const outputs = { consensus_full: '>full\nNNNNNGTA\n', primer_trim: '>primer\nNNNG\n' };
+  const summary = { orientation: 'revcomp', trim_f: [4, 9, 15], trim_r: [2, 9, 12], alignment: {
+    schema_version: 1, forward: '--AC-GTT', reverse: 'TG-CAGTA', overlap_span: [2, 8],
+    outputs: { consensus_full: { span: [0, 8] }, primer_trim: { span: [2, 6] } },
+  } };
+  const locations = view => view.uncalled.map(site => [site.position, site.forwardPosition, site.reversePosition]);
+  const model = readAssemblyAlignment(summary, outputs);
+  assert.deepEqual(locations(assemblyOutputView(model, 'consensus_full')), [
+    [1, null, 9], [2, null, 8], [3, 5, null], [4, 6, 7], [5, null, 6],
+  ]);
+  const primer = assemblyOutputView(model, 'primer_trim');
+  assert.deepEqual(locations(primer), [[1, 5, null], [2, 6, 7], [3, null, 6]]);
+  const markup = renderConsensusHtml(outputs.primer_trim, primer.conflicts.rows, primer.uncalled);
+  assert.equal((markup.match(/class="uncalled-base"/g) || []).length, 3);
+  assert.equal(markup.replace(/<[^>]*>/g, '').replaceAll('&gt;', '>'), outputs.primer_trim);
+
+  const unknown = readAssemblyAlignment({ ...summary, trim_f: null, trim_r: [0, 10, 12] }, outputs);
+  assert.deepEqual(locations(assemblyOutputView(unknown, 'primer_trim')), []);
+});
+
 const primerReport = `>trimmed
 TTGCAAGCTTAGGC
 

@@ -222,9 +222,13 @@ const baseCodes = [
                 </svg>
                 Download .fasta
               </button>
-              <button class="result-btn blast-btn" data-target="strict" type="button" title="Copy this FASTA and open NCBI BLASTn in a new tab">
+              <button class="result-btn blast-btn" data-target="strict" data-program="blastn" type="button" title="Open NCBI's nucleotide search with this sequence">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
                 NCBI BLASTn
+              </button>
+              <button class="result-btn blast-btn" data-target="strict" data-program="blastx" type="button" title="Search proteins using a translation of this DNA sequence">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
+                NCBI BLASTx
               </button>
             </div>
           </div>
@@ -232,7 +236,7 @@ const baseCodes = [
           <div class="sequence-footer">
             <span class="small">Sequence direction: 5′ → 3′</span>
           </div>
-          <p class="small blast-help" id="strictBlastStatus" role="status">BLAST copies the FASTA and opens NCBI. Paste it into the query field.</p>
+          <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
           <div class="alignment-block">
             <h4 class="alignment-title">Final read alignment</h4>
             <p class="small coordinate-note">Positions start at 1 within the overlapping portion of each oriented read.</p>
@@ -274,9 +278,13 @@ const baseCodes = [
                 </svg>
                 Download .fasta
               </button>
-              <button class="result-btn blast-btn" data-target="full" type="button" title="Copy this FASTA and open NCBI BLASTn in a new tab">
+              <button class="result-btn blast-btn" data-target="full" data-program="blastn" type="button" title="Open NCBI's nucleotide search with this sequence">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
                 NCBI BLASTn
+              </button>
+              <button class="result-btn blast-btn" data-target="full" data-program="blastx" type="button" title="Search proteins using a translation of this DNA sequence">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
+                NCBI BLASTx
               </button>
             </div>
           </div>
@@ -285,7 +293,7 @@ const baseCodes = [
           <div class="sequence-footer">
             <span class="small">Sequence direction: 5′ → 3′</span>
           </div>
-          <p class="small blast-help" id="fullBlastStatus" role="status">BLAST copies the FASTA and opens NCBI. Paste it into the query field.</p>
+          <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
           <div class="alignment-block">
             <h4 class="alignment-title">Final read alignment</h4>
             <p class="small coordinate-note">Positions start at 1 within each quality-trimmed, oriented read. Terminal gaps indicate single-read coverage.</p>
@@ -325,9 +333,13 @@ const baseCodes = [
                 </svg>
                 Download .fasta
               </button>
-              <button class="result-btn blast-btn" data-target="primerTrim" type="button" title="Copy this FASTA and open NCBI BLASTn in a new tab">
+              <button class="result-btn blast-btn" data-target="primerTrim" data-program="blastn" type="button" title="Open NCBI's nucleotide search with this sequence">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
                 NCBI BLASTn
+              </button>
+              <button class="result-btn blast-btn" data-target="primerTrim" data-program="blastx" type="button" title="Search proteins using a translation of this DNA sequence">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
+                NCBI BLASTx
               </button>
             </div>
           </div>
@@ -336,7 +348,7 @@ const baseCodes = [
           <div class="sequence-footer">
             <span class="small">Sequence direction: 5′ → 3′</span>
           </div>
-          <p class="small blast-help" id="primerTrimBlastStatus" role="status">BLAST copies the FASTA and opens NCBI. Paste it into the query field.</p>
+          <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
           <section class="alignment-block primer-bindings" aria-labelledby="primerBindingTitle">
             <h4 id="primerBindingTitle" class="alignment-title">Primer binding sites</h4>
             <div id="primerBindingResults"></div>

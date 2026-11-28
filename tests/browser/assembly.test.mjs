@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 const origin = 'http://127.0.0.1:4321';
 const api = 'http://127.0.0.1:8000/process';
+const ncbiBlast = 'https://blast.ncbi.nlm.nih.gov/blast/Blast.cgi';
 const sequence = 'ACGTACGTRYSWACGTACGT';
 const alignment = 'forward          1 ACGTACGTACGTACGTACGT    20\n                  ||||||||....||||||||\nreverse_rc       1 ACGTACGTGTCAACGTACGT    20';
 const report = `>demo_consensus\n${sequence}\n\n# Identity: 16/20 (80.0%)\n# Gaps: 0/20 (0.0%)\n${alignment}\n\n# Conflict report\n`;
@@ -70,6 +71,23 @@ async function download(page, locator) {
   await locator.click();
   const file = await event;
   return { name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8') };
+}
+
+async function openBlastQuery(page, button) {
+  const context = page.context();
+  await context.route(ncbiBlast, route => route.fulfill({ contentType: 'text/html', body: '<title>BLAST test</title>' }));
+  const [request, popup] = await Promise.all([
+    context.waitForEvent('request', request => request.url() === ncbiBlast),
+    context.waitForEvent('page'),
+    button.click(),
+  ]);
+  await popup.close();
+  await context.unroute(ncbiBlast);
+  assert.equal(request.method(), 'POST');
+  const fields = new URLSearchParams(request.postData());
+  assert.equal(fields.get('PAGE_TYPE'), 'BlastSearch');
+  assert.equal(fields.has('CMD'), false);
+  return fields;
 }
 
 test('demo loads both chromatograms without needing the analysis API', () => withPage(async page => {
@@ -314,7 +332,9 @@ test('settings and file edits invalidate exports and BLAST', () => withPage(asyn
   assert.equal(await page.locator('#staleResultNotice').isVisible(), true);
   assert.equal(await page.locator('.download-btn[data-target="strict"]').isDisabled(), true);
   assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isDisabled(), true);
-  assert.equal(await page.locator('.blast-btn[data-target="strict"]').isDisabled(), true);
+  for (const program of ['blastn', 'blastx']) {
+    assert.equal(await page.locator(`.blast-btn[data-target="strict"][data-program="${program}"]`).isDisabled(), true);
+  }
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await status(page, 'Analysis complete.');
   await page.locator('#fileF').setInputFiles({ name: 'sample_B_F.ab1', mimeType: 'application/octet-stream', buffer: Buffer.from('ABIFinvalid-trace') });
@@ -365,8 +385,6 @@ test('upload errors keep the backend file-specific explanation', () => withPage(
 
 test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {
   await page.addInitScript(() => {
-    window.blastOpened = 0;
-    window.open = () => { window.blastOpened++; };
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedFasta = text; } } });
   });
   const warning = 'WARNING: Overlap validation failed. Any Full Merge or Primer-Trimmed sequence is a candidate assembly.';
@@ -392,10 +410,10 @@ test('rejected joins stay exportable with warnings in maps and reports', () => w
     assert.equal((await download(page, page.locator(`.download-fasta-btn[data-target="${key}"]`))).text, expected);
     await page.locator(`.copy-fasta-btn[data-target="${key}"]`).click();
     assert.equal(await page.evaluate(() => window.copiedFasta), expected);
-    await page.locator(`.blast-btn[data-target="${key}"]`).click();
+    const fields = await openBlastQuery(page, page.locator(`.blast-btn[data-target="${key}"][data-program="blastn"]`));
+    assert.equal(fields.get('QUERY').replaceAll('\r\n', '\n'), expected);
     assert.match((await download(page, page.locator(`.download-btn[data-target="${key}"]`))).text, /Overlap validation failed/);
   }
-  assert.equal(await page.evaluate(() => window.blastOpened), 2);
 }));
 
 test('all-N sequences remain exportable and identical inputs are flagged', () => withPage(async page => {
@@ -412,7 +430,9 @@ test('all-N sequences remain exportable and identical inputs are flagged', () =>
   assert.match(await page.locator('#strictReadCoverage').textContent(), /contains only Ns/);
   assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="strict"]'))).text, strict);
   assert.equal(await page.locator('.copy-fasta-btn[data-target="strict"]').isEnabled(), true);
-  assert.equal(await page.locator('.blast-btn[data-target="strict"]').isEnabled(), true);
+  for (const program of ['blastn', 'blastx']) {
+    assert.equal(await page.locator(`.blast-btn[data-target="strict"][data-program="${program}"]`).isEnabled(), true);
+  }
 }));
 
 test('mobile result actions fit the viewport', () => withPage(async page => {
@@ -489,22 +509,42 @@ test('local Flask flags missing peak locations while keeping sequence export', {
   assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isEnabled(), true);
 }));
 
-test('BLAST button copies the selected FASTA, opens NCBI and explains clipboard failure', () => withPage(async page => {
+test('BLASTn and BLASTx open a prefilled NCBI form with the selected FASTA', () => withPage(async page => {
   await page.addInitScript(() => {
-    window.blastOpened = [];
-    window.open = (...args) => { window.blastOpened.push(args); return null; };
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copiedFasta = text; } } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { window.clipboardUsed = true; } } });
   });
   await assemble(page);
-  const button = page.locator('.blast-btn[data-target="strict"]');
-  assert.equal(await button.evaluate(el => el.previousElementSibling.classList.contains('download-fasta-btn')), true);
-  await button.click();
-  assert.equal(await page.evaluate(() => window.copiedFasta), `>demo_consensus\n${sequence}\n`);
-  assert.match(await page.locator('#strictBlastStatus').textContent(), /FASTA copied/);
-  assert.match(await page.evaluate(() => window.blastOpened[0][0]), /^https:\/\/blast.ncbi.nlm.nih.gov/);
-  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; });
-  await button.click();
-  await page.waitForFunction(() => document.getElementById('strictBlastStatus').textContent.includes('Clipboard access was unavailable'));
+  assert.equal(await page.getByRole('button', { name: 'NCBI BLASTx' }).count(), 1);
+  const nucleotide = await openBlastQuery(page, page.getByRole('button', { name: 'NCBI BLASTn' }));
+  assert.equal(nucleotide.get('PROGRAM'), 'blastn');
+  assert.equal(nucleotide.get('QUERY').replaceAll('\r\n', '\n'), `>demo_consensus\n${sequence}\n`);
+  await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
+  const translated = await openBlastQuery(page, page.getByRole('button', { name: 'NCBI BLASTx' }));
+  assert.equal(translated.get('PROGRAM'), 'blastx');
+  assert.equal(translated.get('QUERY').replaceAll('\r\n', '\n'), `>demo_full\n${sequence}\n`);
+  assert.equal(await page.evaluate(() => window.clipboardUsed), undefined);
+}));
+
+test('local Flask: each N in the Full Merge FASTA opens the original read position', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
+  await demo(page);
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await status(page, 'Analysis complete.');
+  await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
+  const uncalled = page.locator('#full .uncalled-base');
+  assert.equal(await uncalled.count(), 3);
+  for (const [index, rawPosition] of [386, 385, 384].entries()) {
+    const base = uncalled.nth(index);
+    await base.click();
+    const review = await page.locator('#traceReviewLabel').textContent();
+    assert.match(review, new RegExp(`consensus base ${12 + index} .*\\nReverse \\.ab1: base ${rawPosition}`));
+    assert.doesNotMatch(review, /Forward \.ab1/);
+    await page.getByRole('button', { name: 'Back to result' }).click();
+    assert.equal(await base.evaluate(el => el === document.activeElement), true);
+  }
+  const fasta = await download(page, page.locator('.download-fasta-btn[data-target="full"]'));
+  assert.match(fasta.text, /^>Consensus\nTCCTGGAGGAANNNATAGTGAAGCC/);
+  await page.locator('#qPhred').fill('21');
+  assert.equal(await uncalled.first().isDisabled(), true);
 }));
 
 

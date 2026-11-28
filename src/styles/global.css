@@ -1003,7 +1003,7 @@ pre .amb{
 .sequence-toolbar { align-items: flex-start; }
 .sequence-toolbar > .output-label { width: 100%; }
 .result-btn:disabled { opacity: .5; cursor: not-allowed; }
-.result-btn:focus-visible, .conflict-base:focus-visible { outline: 2px solid var(--result-accent); outline-offset: 2px; }
+.result-btn:focus-visible, .conflict-base:focus-visible, .uncalled-base:focus-visible { outline: 2px solid var(--result-accent); outline-offset: 2px; }
  .iupac-key { font-size:13px; }
 .iupac-title { font-size:15px; font-weight:700; margin-bottom:6px; }
 .iupac-key p { margin:0 0 10px; color:var(--muted); line-height:1.5; }
@@ -1079,9 +1079,9 @@ pre .amb{
 .conflict-navigation { display: flex; gap: 6px; flex-wrap: wrap; }
 .conflict-navigation .result-btn { min-height: 36px; padding: 7px 10px; }
 .conflict-review .conflict-hint { margin: 6px 0 0; font-size: 12px; color: var(--result-muted); }
-.conflict-base { display: inline; margin: 0; border: 0; padding: 0; font: inherit; letter-spacing: inherit; color: inherit; background: transparent; cursor: pointer; }
-.conflict-base > span { box-shadow: none; }
-.conflict-base:hover > span, .conflict-base.is-selected > span, .alignment-marker.is-selected { background: #cfe3ff; color: #174b80; }
+.conflict-base, .uncalled-base { display: inline; margin: 0; border: 0; padding: 0; font: inherit; letter-spacing: inherit; color: inherit; background: transparent; cursor: pointer; }
+.conflict-base > span, .uncalled-base > span { box-shadow: none; }
+.conflict-base:hover > span, .uncalled-base:hover > span, .conflict-base.is-selected > span, .alignment-marker.is-selected { background: #cfe3ff; color: #174b80; }
 .trace-review { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 12px; margin-bottom: 14px; border: 1px solid #bfd2ed; border-radius: 6px; background: #edf4ff; }
 .trace-review[hidden] { display: none; }
 .trace-review p { margin: 0; color: #26374a; font-size: 13px; line-height: 1.6; flex: 1 1 220px; white-space: pre-line; }

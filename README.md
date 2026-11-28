@@ -99,7 +99,9 @@ The shared **Secondary-peak** table follows the selected tab's consensus positio
 
 Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
 
-Use **Copy FASTA** or **Download .fasta** for a clean sequence, or export the complete text report. **NCBI BLASTn** copies the selected FASTA and opens NCBI for pasting. Editing reads, primers, or settings disables exports until you run **Analyze** again.
+Click an `N` in the FASTA view to inspect its chromatogram positions when the read data supplies a trace link. Use **Copy FASTA** or **Download .fasta** for a clean sequence, or export the complete text report.
+
+**NCBI BLASTn** and **NCBI BLASTx** open a new tab with the selected FASTA already filled in. BLASTn searches nucleotide databases. BLASTx translates the DNA and searches protein databases. Choose your search options and click **BLAST** on the NCBI page. Editing reads, primers, or settings disables these actions until you run **Analyze** again. [NCBI BLAST program guide](https://blast.ncbi.nlm.nih.gov/blast/BLAST_guide.pdf)
 
 If the overlap check fails, Full Merge and Primer-Trimmed sequences are still available when the analysis can produce them. The maps label these as candidate sequences. The warnings and text report explain failed overlap, identical uploads, sequences made entirely of `N`s, and results where most called bases have support from only one read. Keep the text report with any sequence you plan to review later.
 

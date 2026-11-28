@@ -4,6 +4,37 @@ const READ_ROW = /^(forward|reverse(?:_rc)?)(\s+\d+\s+)([ACGTNRYKMSWBDHV-]+)(\s+
 const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EMPTY_ALIGNMENT = { text: '', identity: '', gaps: '' };
 
+// Walk the gapped alignment in order using the server's original-read trim span.
+function originalReadPosition(row, trim, reversed = false) {
+  if (!Array.isArray(trim) || trim.length !== 3 || !trim.every(Number.isSafeInteger)) return () => null;
+  const [start, end, length] = trim;
+  if (start < 0 || end > length || end - start !== row.replace(/-/g, '').length) return () => null;
+  let next = reversed ? end : start + 1;
+  return base => {
+    if (base === '-') return null;
+    const position = next;
+    next += reversed ? -1 : 1;
+    return position;
+  };
+}
+
+function uncalledTraceSites(sequence, forward, reverse, summary) {
+  if (!sequence.includes('N')) return [];
+  const reverseOrder = ['reverse', 'revcomp'].includes(summary.orientation);
+  const knownOrientation = reverseOrder || ['raw', 'complement'].includes(summary.orientation);
+  const forwardPositionAt = originalReadPosition(forward, summary.trim_f);
+  const reversePositionAt = originalReadPosition(reverse, knownOrientation ? summary.trim_r : null, reverseOrder);
+  const sites = [];
+  for (let column = 0; column < sequence.length; column++) {
+    const forwardPosition = forwardPositionAt(forward[column]);
+    const reversePosition = reversePositionAt(reverse[column]);
+    if (sequence[column] === 'N' && (forwardPosition !== null || reversePosition !== null)) {
+      sites.push({ column, forwardPosition, reversePosition, reverseComplemented: false });
+    }
+  }
+  return sites;
+}
+
 export function readAssemblyAlignment(summary, outputs) {
   const alignment = summary?.alignment;
   if (alignment?.schema_version !== 1) return null;
@@ -27,14 +58,15 @@ export function readAssemblyAlignment(summary, outputs) {
   const overlap = bounds(alignment.overlap_span);
   const conflicts = (Array.isArray(alignment.conflicts) ? alignment.conflicts : []).filter(site =>
     overlap && Number.isSafeInteger(site?.column) && site.column >= overlap.start && site.column < overlap.end);
-  return { forward, reverse, full, views, conflicts, orientation: summary.orientation,
+  const uncalled = uncalledTraceSites(full, forward, reverse, summary);
+  return { forward, reverse, full, views, conflicts, uncalled, orientation: summary.orientation,
     overlapPassed: summary.overlap_passed, identicalInputs: summary.identical_inputs === true,
     primerSites: { forward: bounds(alignment.primer_sites?.forward), reverse: bounds(alignment.primer_sites?.reverse) } };
 }
 
 export function assemblyOutputView(model, key) {
   const { bounds, sequence } = model.views[key];
-  if (!bounds) return { alignment: EMPTY_ALIGNMENT, conflicts: { available: false, rows: [] } };
+  if (!bounds) return { alignment: EMPTY_ALIGNMENT, conflicts: { available: false, rows: [] }, uncalled: [] };
   const { start, end } = bounds;
   const rawPosition = value => Number.isSafeInteger(value) && value > 0 ? value : null;
   const phred = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -45,8 +77,11 @@ export function assemblyOutputView(model, key) {
       forwardPhred: phred(site.forward_phred), reversePhred: phred(site.reverse_phred),
       forwardBase: model.forward[site.column], reverseBase: model.reverse[site.column], consensusBase: sequence[position - 1] };
   });
+  const uncalled = model.uncalled.filter(site => start <= site.column && site.column < end).map(site => ({
+    ...site, position: site.column - start + 1,
+  }));
   return { alignment: formatReadSlice(model.forward, model.reverse, bounds, 1, 1,
-    ['forward', model.orientation === 'revcomp' ? 'reverse_rc' : 'reverse']), conflicts: { available: true, rows } };
+    ['forward', model.orientation === 'revcomp' ? 'reverse_rc' : 'reverse']), conflicts: { available: true, rows }, uncalled };
 }
 
 export function displayAnalysisWarnings(warnings) {
@@ -347,10 +382,10 @@ function conflictButton(markup, site, index) {
   return `<button type="button" class="conflict-base" data-conflict-index="${index}" title="Inspect consensus base ${site.position} in chromatograms" aria-label="Inspect consensus base ${site.position}: forward ${site.forwardBase}, reverse ${site.reverseBase}">${markup}</button>`;
 }
 
-// Add navigation only to sites reported by the server; FASTA exports still use
-// the original report. Wrappers never add spaces or change sequence text.
-export function renderConsensusHtml(fasta, sites = []) {
+// Add trace navigation without changing sequence text or the clean FASTA export.
+export function renderConsensusHtml(fasta, sites = [], uncalled = []) {
   const byPosition = new Map(sites.map((site, index) => [site.position, { site, index }]));
+  const uncalledIndices = new Map(uncalled.map((site, index) => [site.position, index]));
   let position = 0;
   return String(fasta || '').split('\n').map(line => {
     if (!/^[ACGTNRYKMSWBDHV]+$/i.test(line)) return escapeHtml(line);
@@ -359,7 +394,10 @@ export function renderConsensusHtml(fasta, sites = []) {
       const conflict = byPosition.get(++position);
       const markup = className ? `<span class="${className}">${base}</span>`
         : conflict ? `<span class="aln-mismatch">${base}</span>` : base;
-      return conflict ? conflictButton(markup, conflict.site, conflict.index) : markup;
+      if (conflict) return conflictButton(markup, conflict.site, conflict.index);
+      const index = uncalledIndices.get(position);
+      return index === undefined ? markup : `<button type="button" class="uncalled-base" data-uncalled-index="${index}"
+        title="Inspect uncalled base ${position} in chromatograms" aria-label="Inspect uncalled consensus base ${position}">${markup}</button>`;
     }).join('');
   }).join('\n');
 }
