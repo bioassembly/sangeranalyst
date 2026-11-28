@@ -90,9 +90,27 @@ test('parseABIF parses bundled demo .ab1 files with numeric Phred scores', () =>
   assert.equal(fwd.qual.length, 399);
   assert.equal(typeof fwd.qual[20], 'number');
   assert.equal(fwd.ploc.length, 399);
+  assert.equal(fwd.positionsKnown, true);
   for (const ch of ['G', 'A', 'T', 'C']) {
     assert.ok(fwd.channels[ch].length > 1000, `channel ${ch} has trace samples`);
   }
+});
+
+test('a mismatched edited call table cannot supply exact base positions', () => {
+  const text = (tag, number, value) => ({ tag, number, elemType: 2, elemSize: 1, bytes: new TextEncoder().encode(value) });
+  const numbers = (tag, number, value) => ({ tag, number, elemType: 4, elemSize: 2, bytes: encodeInt16BE(value) });
+  const input = [text('PBAS', 2, 'ACG'), text('PBAS', 1, 'AGG'), numbers('PLOC', 1, [1, 3, 6]),
+    numbers('DATA', 9, new Array(12).fill(100))];
+  const read = parseABIF(buildSyntheticAbif(input));
+  assert.equal(read.positionsKnown, false);
+  assert.equal(read.bases, 'ACG');
+  assert.deepEqual(filterSecondaryPeaks(read, [{position: 2, percentage: 60, primary_base: 'C', secondary_base: 'G'}], 33), []);
+  input[1] = text('PBAS', 1, 'ACG');
+  assert.equal(parseABIF(buildSyntheticAbif(input)).positionsKnown, true);
+  input[2] = numbers('PLOC', 1, [1, 1, 6]);
+  const duplicate = parseABIF(buildSyntheticAbif(input));
+  const candidates = [1, 2, 3].map(position => ({position, percentage: 60, primary_base: 'C', secondary_base: 'G'}));
+  assert.deepEqual(filterSecondaryPeaks(duplicate, candidates, 33).map(peak => peak.position), [3]);
 });
 
 test('typical-peak scaling keeps normal peaks visible despite a tall outlier', () => {

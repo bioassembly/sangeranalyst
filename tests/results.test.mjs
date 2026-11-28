@@ -44,6 +44,13 @@ consensus       1 TGCA    4
                   ||||
 primer_r_rc     1 TGCA    4
 `;
+
+test('unavailable screening is distinct from a negative result', () => {
+  const report = '# Secondary-peak screening unavailable for "Forward Chromatogram"\n# No significant secondary peak in "Reverse Chromatogram"';
+  const html = renderSecondaryPeaksHtml(report);
+  assert.match(html, /Forward: secondary peaks could not be screened/);
+  assert.match(html, /Reverse: no significant secondary peaks detected/);
+});
 const primerFull = '>full\nACGTTTGCAAGCTTAGGCTGCA\n';
 
 test('primer map uses server anchors and retained span with full-merge alignment coordinates', () => {

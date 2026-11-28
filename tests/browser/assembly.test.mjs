@@ -463,6 +463,22 @@ test('local Flask smoke: bundled chromatograms assemble and export', { skip: !pr
   assert.equal(await page.locator('#primerTrim .conflict-base').first().isDisabled(), true);
 }));
 
+test('local Flask flags missing peak locations while keeping sequence export', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
+  await demo(page);
+  const buffer = await readFile(new URL('../../public/demo/fwd_control.ab1', import.meta.url));
+  const count = buffer.readUInt32BE(18), start = buffer.readUInt32BE(26);
+  for (let i = 0; i < count; i++) {
+    const offset = start + 28 * i;
+    if (buffer.toString('ascii', offset, offset + 4) === 'PLOC') buffer.write('NOPL', offset, 4, 'ascii');
+  }
+  await page.locator('#fileF').setInputFiles({ name: 'without-locations.ab1', mimeType: 'application/octet-stream', buffer });
+  await page.waitForFunction(() => document.querySelector('#traceMeta').textContent.includes('Exact trace links are unavailable'));
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await status(page, 'Analysis complete.');
+  assert.match(await page.locator('#sharedPeaks').textContent(), /Forward: secondary peaks could not be screened/);
+  assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isEnabled(), true);
+}));
+
 test('BLAST button copies the selected FASTA, opens NCBI and explains clipboard failure', () => withPage(async page => {
   await page.addInitScript(() => {
     window.blastOpened = [];

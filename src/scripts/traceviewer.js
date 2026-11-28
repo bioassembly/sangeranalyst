@@ -103,7 +103,9 @@ export function parseABIF(buffer) {
     return out;
   }
 
-  const bases = (readText('PBAS', 2) || readText('PBAS', 1) || '').toUpperCase();
+  const basecalls = readText('PBAS', 2)?.toUpperCase();
+  const edited = readText('PBAS', 1)?.toUpperCase();
+  const bases = basecalls || edited || '';
   const rawFwo = (readText('FWO_', 1) || readText('FWO', 1) || 'GATC')
     .toUpperCase()
     .replace(/[^GATC]/g, '');
@@ -111,7 +113,8 @@ export function parseABIF(buffer) {
     ? rawFwo.slice(0, 4)
     : 'GATC';
 
-  const rawPloc = readNumbers('PLOC', 2) || readNumbers('PLOC', 1) || [];
+  const rawPloc = (basecalls ? readNumbers('PLOC', 2) : null)
+    || (edited === bases ? readNumbers('PLOC', 1) : null) || [];
   const rawQual = readNumbers('PCON', 2) || readNumbers('PCON', 1) || readNumbers('PQU1', 1) || null;
 
   const rawChannels = {};
@@ -133,28 +136,11 @@ export function parseABIF(buffer) {
     channels[b] = rawChannels[b] || new Array(sampleCount).fill(0);
   }
 
-  // Keep ploc and qual strictly aligned to bases.length so per-base lookups
-  // never index out of bounds or produce undefined column anchors.
-  const ploc = new Array(bases.length);
-  if (rawPloc.length >= bases.length) {
-    for (let i = 0; i < bases.length; i++) {
-      ploc[i] = Math.max(0, Math.min(rawPloc[i], sampleCount - 1));
-    }
-  } else if (rawPloc.length > 0) {
-    for (let i = 0; i < rawPloc.length; i++) {
-      ploc[i] = Math.max(0, Math.min(rawPloc[i], sampleCount - 1));
-    }
-    const lastSample = ploc[rawPloc.length - 1];
-    const rem = bases.length - rawPloc.length;
-    for (let k = 0; k < rem; k++) {
-      const frac = (k + 1) / (rem + 1);
-      ploc[rawPloc.length + k] = Math.round(lastSample + frac * (sampleCount - 1 - lastSample));
-    }
-  } else {
-    for (let i = 0; i < bases.length; i++) {
-      ploc[i] = Math.round(((i + 0.5) / bases.length) * (sampleCount - 1));
-    }
-  }
+  const positionsKnown = rawPloc.length === bases.length && rawPloc.every((position, i) =>
+    Number.isSafeInteger(position) && position >= 0 && position < sampleCount && (i === 0 || position >= rawPloc[i - 1]));
+  // Keep the raw trace browsable when exact base-to-signal locations are missing.
+  const ploc = positionsKnown ? rawPloc : Array.from({ length: bases.length }, (_, i) =>
+    Math.round(((i + 0.5) / bases.length) * (sampleCount - 1)));
 
   let qual = null;
   if (rawQual && rawQual.length > 0) {
@@ -164,7 +150,7 @@ export function parseABIF(buffer) {
     }
   }
 
-  return { bases, channels, ploc, qual, fwo };
+  return { bases, channels, ploc, qual, fwo, positionsKnown };
 }
 
 // Kadane Mott quality trimming window [start, end) in read coordinates —
@@ -194,13 +180,20 @@ export function computeMottTrimWindow(qual, cutoff = 0.1) {
   return [bestStart, bestEnd];
 }
 
+function isMeasuredPosition(read, index) {
+  if (read.positionsKnown === false) return false;
+  const locations = read.ploc;
+  return !locations || (locations[index] !== locations[index - 1] && locations[index] !== locations[index + 1]);
+}
+
 // Filtering cached server candidates never reads or screens trace channels.
 export function filterSecondaryPeaks(rawRead, candidates, thresholdPct, complementBases = false, trimWindow = null) {
-  if (!rawRead || !Array.isArray(candidates)) return [];
+  if (!rawRead || rawRead.positionsKnown === false || !Array.isArray(candidates)) return [];
   const start = trimWindow?.[0] ?? 0;
   const end = trimWindow?.[1] ?? rawRead.bases.length;
   return candidates.filter(peak => Number.isInteger(peak.position)
     && peak.position > start && peak.position <= end
+    && isMeasuredPosition(rawRead, peak.position - 1)
     && Number.isFinite(peak.ratio ?? peak.percentage)
     && (peak.ratio ?? peak.percentage) >= thresholdPct).map(peak => ({
       rawIndex: peak.position - 1, position: peak.position,
@@ -626,6 +619,7 @@ function cloneRawRead(r) {
     ploc: [...r.ploc],
     qual: r.qual ? [...r.qual] : null,
     fwo: r.fwo,
+    positionsKnown: r.positionsKnown,
   };
 }
 
@@ -732,6 +726,7 @@ export function attachTraceViewer({
       const resolvedPosition = resolveTracePosition(position, rawReads[key].bases.length,
         key === 'R' ? reportReverseComplemented : false, key === 'R' ? revComplemented : false);
       if (!resolvedPosition) return null;
+      if (!isMeasuredPosition(rawReads[key], resolvedPosition.originalPosition - 1)) continue;
       resolved[key] = resolvedPosition;
     }
     if (!Object.keys(resolved).length) return null;

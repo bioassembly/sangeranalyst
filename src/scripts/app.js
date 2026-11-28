@@ -271,6 +271,9 @@ async function refreshTraces() {
     catch { notes.push(`"${r.name}" is not a valid ABIF chromatogram`); }
   }
   if (myGen !== traceRefreshGen) return;
+  for (const [label, read] of [['Forward', fwd], ['Reverse', rev]]) {
+    if (read?.positionsKnown === false) notes.push(`${label} trace uses estimated base positions. Exact trace links are unavailable`);
+  }
 
   traceSection.style.display = 'block';
   tracePeakSelect.value = '';
