@@ -22,7 +22,8 @@ https://bioassembly.github.io/sangeranalyst
 ## ✨ Features
 
 - **Input chromatograms** — forward/reverse traces appear immediately on file selection or **Try demo data**, with zoom, pan, quality shading and secondary-peak markers. Typical-peak scaling keeps neighboring peaks readable; **Fit all peaks** reveals full heights. Select a marker or choose a peak to inspect its bases and original-signal ratio. Traces work without the analysis API. Secondary-peak markers appear after Analyze and refilter locally when trimming or threshold settings change.
-- **Final read alignment** — each result tab brings together its final FASTA, alignment, and exports, with mismatch, gap, mixed-base, and `N` highlighting. Select a conflict to inspect the corresponding chromatogram bases.
+- **Single-read analysis** — analyze either chromatogram on its own. The **Forward read** or **Reverse read** tab has separate FASTAs for primary calls and mixed bases, plus a shared peak report.
+- **Final read alignment** — consensus tabs bring together the final FASTA, alignment, and exports, with mismatch, gap, mixed-base, and `N` highlighting. Select a conflict to inspect the corresponding chromatogram bases.
 - **Read-coverage maps** — forward and reverse reads share a full-merge coordinate axis. Red boundaries show the region used for consensus, while shading marks excluded regions. Coloured markers identify mismatches, mixed bases, and `NNNN`; white gaps appear only on the affected read.
 - **Primer-binding visualization** — primer bars sit beside their corresponding template reads, with a colour legend and gapped binding alignments. The primer-trimmed read alignment shows only the retained sequence.
 - **Quality-weighted consensus** — Mott trimming, automatic orientation detection, statistically validated overlap, PolyPhred-style heterozygote calling (IUPAC codes), and conflict/secondary-peak reports embedded in each output.
@@ -58,25 +59,22 @@ These files are available in the **`public/demo/`** directory of this repository
 Visit **https://bioassembly.github.io/sangeranalyst**
 
 ### **2. Upload Input Files**
-Prepare the following files:  
-- Forward read chromatogram (`.ab1`)  
-- Reverse read chromatogram (`.ab1`)  
-- Primers (optional; can be uploaded or typed)
+Choose one `.ab1` chromatogram in either read slot for single-read analysis. Choose both the forward and reverse chromatograms to make a consensus. For paired reads, upload or paste primers if you want to trim the consensus.
 
 ### **3. Adjust Processing Settings (Optional)**  
 Defaults work well for most datasets (Mott `0.1`, min Phred `20`, secondary peak `33%`).  
 - **Mott Trim Cutoff** — Controls how aggressively low-quality regions are removed before alignment.  
-- **Minimum Base Phred Quality** — Controls which read calls support the consensus; positions without sufficient quality support become **`N`**.
-- **Secondary peak threshold (%)** — Controls the sensitivity for detecting mixed bases (heterozygotes).
+- **Minimum Base Phred Quality** — Controls which calls support the consensus. The read FASTAs also show bases below this cutoff as **`N`**.
+- **Secondary peak threshold (%)** — Sets the minimum secondary-to-primary peak height ratio for reporting a peak.
 
   <img src="public/assets/secondary_peak-min.png" width="96" height="96"/>
 ### **4. Run `Analyze`**  
-The backend processes each request in ~0.4 seconds, uploaded data is deleted immediately after processing.
+Click **Analyze** to generate the FASTAs and reports. The server clears the temporary workspace after each run. Low-confidence paired runs can be kept in a limited archive.
 
 ### **5. Inspect Results**
-Switch between the result tabs to review each final FASTA, coverage map, and read alignment. Highlighted conflicts take you to the corresponding chromatogram bases. Copy or download the sequence or complete text report, and review any warnings before using the result.
+Switch between result tabs to review the FASTAs and reports. With a pair, the consensus tabs also show coverage maps and alignments. Highlighted consensus conflicts take you to the corresponding chromatogram bases.
 
-Results use two tabs, plus a third if you supply primers. A tab can have an empty sequence.
+Each uploaded chromatogram gets its own read tab. A pair also gets **High confidence** and **Full merge**, plus **Primer trimmed** when available.
 
 #### 🔹 High-Confidence Consensus  
 Derived from the region that passes the forward–reverse overlap check. The alignment shows conflicts and gaps, and lets you inspect both reads at a disagreement. A mixed base supported by a secondary peak can appear as an IUPAC code.
@@ -93,11 +91,11 @@ The binding map shows where each primer aligns on the full merge. Gapped primer 
 
 ## 🔍 Reviewing and Exporting Results
 
-Results are organized into **High confidence**, **Full merge**, and **Primer trimmed** tabs. Each tab keeps its sequence, alignment, and export buttons together. The coverage maps show the full assembly context and which region contributes to the selected consensus.
+The consensus tabs keep each sequence, alignment, and export buttons together. The coverage maps show the full assembly and the region used for the selected consensus.
 
-In **Input chromatograms**, use **Download trimmed FASTA** beside either read. The download uses the Mott window shown in the viewer and keeps the read in its original orientation. It is available as soon as that read loads.
+After **Analyze**, open **Forward read** or **Reverse read** for two FASTAs in the original read orientation. Both use Mott trimming and mask calls below the minimum Phred score with `N`. **Primary calls** keeps the remaining sequencer calls. **Mixed bases (IUPAC)** adds qualifying secondary peaks to those calls. Each FASTA can be copied or downloaded separately.
 
-The shared **Secondary-peak** table follows the selected tab's consensus positions. Selecting a result opens the original `.ab1` bases in the chromatogram, with a control to return to the results. Peak screening runs on the server after **Analyze**; changing the Mott cutoff or secondary-peak threshold filters the cached markers in the browser. Trimmed regions are excluded.
+The shared **Secondary-peak detection** table follows the selected tab's sequence positions. Use a peak marker or the peak picker to inspect the original `.ab1` signal. Peak screening runs on the server during **Analyze**. Changing the Mott cutoff or peak threshold filters the cached trace markers. Run **Analyze** again to update the FASTAs and reports.
 
 Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
 

@@ -2,7 +2,6 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -384,33 +383,46 @@ test('upload errors keep the backend file-specific explanation', () => withPage(
   assert.equal(await page.getByRole('button', { name: 'Analyze', exact: true }).isEnabled(), true);
 }));
 
-test('chromatogram FASTA downloads use the current Mott trim and original orientation', () => withPage(async page => {
-  let analyses = 0;
-  await page.route(api, route => { analyses++; return route.abort(); });
-  await demo(page);
-  assert.match(await page.locator('#traceLabelR').textContent(), /reverse-complemented/);
-  const forward = page.getByRole('button', { name: 'Download trimmed FASTA for the forward read' });
-  const reverse = page.getByRole('button', { name: 'Download trimmed FASTA for the reverse read' });
-  async function checkRead(button, name, length, digest) {
-    const file = await download(page, button);
-    assert.equal(file.name, `SangerAnalyst-${name}-mott-trimmed.fasta`);
-    const [header, ...lines] = file.text.trimEnd().split('\n');
-    assert.equal(header, `>${name}-mott-trimmed`);
-    assert.ok(lines.every(line => /^[ACGTNRYKMSWBDHV]{1,60}$/.test(line)));
-    const sequence = lines.join('');
-    assert.equal(sequence.length, length);
-    assert.equal(createHash('sha256').update(sequence).digest('hex'), digest);
-  }
-  // FASTA bodies checked against the backend's native-orientation Mott windows.
-  await checkRead(forward, 'fwd_control-forward', 399, '656a98d04a210866115d147f13c2a196134a82ffbf4b64de4ffbaddaa5604881');
-  await checkRead(reverse, 'rev_control-reverse', 390, '555b74e321d52ee28c2d0b6c7de1f076ff9d054e7f7e421746ce4b940ed8c600');
-  await page.locator('#mottCutoff').fill('0.05');
-  await checkRead(reverse, 'rev_control-reverse', 388, '6044a134194c1cfc73fb7d6f6be6569c304836ba11aabf93a72a4fdf3dd5ae8e');
-  await page.locator('#fileF').setInputFiles([]);
-  await forward.waitFor({ state: 'hidden' });
-  await checkRead(reverse, 'rev_control-reverse', 388, '6044a134194c1cfc73fb7d6f6be6569c304836ba11aabf93a72a4fdf3dd5ae8e');
-  assert.equal(analyses, 0);
+test('one reverse read returns primary and mixed FASTAs on its own tab', () => withPage(async page => {
+  const primary = '>Reverse_Read\nACGTANGTACGTACGTACGT\n';
+  const mixed = '>Reverse_Read_IUPAC\nRCGHANGTACGTACGTACGT\n';
+  const report = primary + '\n# ==== Significant secondary peaks in Reverse Chromatogram:\n# 4  1  A  G  60\n';
+  let submitted = false;
+  await page.route(api, route => {
+    const multipart = route.request().postData();
+    assert.equal(/name="fileR"/.test(multipart), true);
+    assert.equal(/name="fileF"/.test(multipart), false);
+    submitted = true;
+    return route.fulfill({
+      json: { outputs: { read_reverse: report, read_reverse_iupac: mixed },
+        summary: { trim_r: [3, 23, 25] }, warnings: [] },
+      headers: { 'access-control-allow-origin': '*' },
+    });
+  });
+  await page.goto(`${origin}/sangeranalyst/`);
+  const analyze = page.getByRole('button', { name: 'Analyze', exact: true });
+  assert.equal(await analyze.isDisabled(), true);
+  assert.equal(await page.locator('#status').textContent(), '');
+  await page.locator('#fileR').setInputFiles(fileURLToPath(new URL('../../public/demo/rev_control.ab1', import.meta.url)));
+  assert.equal(await page.getByRole('button', { name: /Download trimmed FASTA/ }).count(), 0);
+  await analyze.click();
+  await status(page, 'Analysis complete.');
+  assert.equal(submitted, true);
+  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Reverse read']);
+  assert.match(await page.locator('#readRDetails').textContent(), /Original read bases 4–23 of 25/);
+  assert.equal(await page.locator('#readR').textContent(), primary);
+  assert.equal(await page.locator('#readRMixed').textContent(), mixed);
+  const primaryDownload = page.locator('.download-fasta-btn[data-target="readR"]');
+  const mixedDownload = page.locator('.download-fasta-btn[data-target="readRMixed"]');
+  assert.deepEqual(await download(page, primaryDownload), { name: 'SangerAnalyst-rev_control-reverse-primary.fasta', text: primary });
+  assert.deepEqual(await download(page, mixedDownload), { name: 'SangerAnalyst-rev_control-reverse-iupac.fasta', text: mixed });
+  await page.getByRole('columnheader', { name: 'Read position', exact: true }).waitFor();
+  assert.match(await page.locator('#sharedPeaks tbody').textContent(), /Reverse41AG60%/);
+  assert.doesNotMatch(await page.locator('#sharedPeaks').textContent(), /Forward/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.locator('#qPhred').fill('21');
+  assert.equal(await primaryDownload.isDisabled(), true);
+  assert.equal(await mixedDownload.isDisabled(), true);
 }, { width: 390, height: 844 }));
 
 test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {
@@ -478,6 +490,16 @@ test('local Flask smoke: bundled chromatograms assemble and export', { skip: !pr
   await demo(page);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await status(page, 'Analysis complete.');
+  assert.deepEqual(await page.getByRole('tab').allTextContents(), [
+    'High confidence', 'Full merge', 'Primer trimmed', 'Forward read', 'Reverse read',
+  ]);
+  for (const [direction, key] of [['Forward', 'readF'], ['Reverse', 'readR']]) {
+    await page.getByRole('tab', { name: `${direction} read`, exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: `${direction} read`, exact: true });
+    assert.equal(await panel.getByRole('button', { name: 'Download .fasta', exact: true }).count(), 2);
+    assert.match(await panel.locator(`#${key}`).textContent(), new RegExp(`^>${direction}_Read\\n[ACGTN]`));
+    assert.match(await panel.locator(`#${key}Mixed`).textContent(), new RegExp(`^>${direction}_Read_IUPAC\\n[ACGTN]`));
+  }
   assert.equal(await page.locator('#primerOutcome').isVisible(), false);
   await page.getByRole('tab', { name: 'Primer trimmed', exact: true }).click();
   assert.match(await page.locator('#primerTrimReport').textContent(), /forward\s+1/);

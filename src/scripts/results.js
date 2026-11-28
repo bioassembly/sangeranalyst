@@ -529,17 +529,18 @@ export function extractSecondaryPeaks(report) {
   return results;
 }
 
-export function renderSecondaryPeaksHtml(report) {
-  const sections = extractSecondaryPeaks(report);
-  const rows = Object.entries(sections).flatMap(([direction, section]) => section.rows.map(row =>
+export function renderSecondaryPeaksHtml(report, readDirection) {
+  const sections = Object.entries(extractSecondaryPeaks(report)).filter(([direction]) => !readDirection || direction === readDirection);
+  const rows = sections.flatMap(([direction, section]) => section.rows.map(row =>
     `<tr><th scope="row">${direction === 'forward' ? 'Forward' : 'Reverse'}</th><td>${row.tracePosition}</td><td>${row.position}</td><td>${row.primary}</td><td class="peak-base">${row.secondary}</td><td>${row.percentage}%</td></tr>`));
-  const table = rows.length ? `<div class="peak-table-wrap" tabindex="0" aria-label="Secondary peak results"><table class="peak-table"><caption>Detected secondary peaks</caption><thead><tr><th scope="col">Read</th><th scope="col">Trace position</th><th scope="col">Consensus position</th><th scope="col">Primary base</th><th scope="col">Secondary base</th><th scope="col">Peak ratio</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '';
+  const positionLabel = readDirection ? 'Read position' : 'Consensus position';
+  const table = rows.length ? `<div class="peak-table-wrap" tabindex="0" aria-label="Secondary peak results"><table class="peak-table"><caption>Detected secondary peaks</caption><thead><tr><th scope="col">Read</th><th scope="col">Trace position</th><th scope="col">${positionLabel}</th><th scope="col">Primary base</th><th scope="col">Secondary base</th><th scope="col">Peak ratio</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '';
   const messages = {
     none: 'no significant secondary peaks detected.',
     unscreened: 'secondary peaks could not be screened in this output.',
     unavailable: 'secondary-peak results were not included in this report.',
   };
-  const notices = Object.entries(sections).filter(([, section]) => section.status !== 'detected').map(([direction, section]) => {
+  const notices = sections.filter(([, section]) => section.status !== 'detected').map(([direction, section]) => {
     const { coverage } = section;
     const noPeaks = coverage?.noPeaks && !section.rows.length ? ' No significant secondary peaks in the screened bases.' : '';
     const message = coverage
@@ -547,7 +548,8 @@ export function renderSecondaryPeaksHtml(report) {
       : messages[section.status];
     return `<p class="small peak-status">${direction === 'forward' ? 'Forward' : 'Reverse'}: ${message}</p>`;
   }).join('');
-  const note = sections.reverse.note ? `<p class="small peak-status">${escapeHtml(sections.reverse.note)}</p>` : '';
+  const note = sections.filter(([, section]) => section.note).map(([, section]) =>
+    `<p class="small peak-status">${escapeHtml(section.note)}</p>`).join('');
   const hint = rows.length ? '<p class="small peak-scroll-hint">Scroll the table sideways for bases and peak ratios →</p>' : '';
   return table + hint + notices + note;
 }

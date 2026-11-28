@@ -762,11 +762,11 @@ export function attachTraceViewer({
       if (!raw) continue;
       const length = raw.bases.length;
       const reversed = key === 'R' && revComplemented;
-      raw.trimWindow = raw.qual ? computeMottTrimWindow(raw.qual, mottCutoff) : [0, length];
-      const [start, end] = raw.trimWindow;
+      const rawWindow = raw.qual ? computeMottTrimWindow(raw.qual, mottCutoff) : [0, length];
+      const [start, end] = rawWindow;
       const display = reads[key];
-      display.trimWindow = reversed ? [length - end, length - start] : raw.trimWindow;
-      const peaks = filterSecondaryPeaks(raw, peakCandidates[key], secPeakThreshold, reversed, raw.trimWindow);
+      display.trimWindow = reversed ? [length - end, length - start] : rawWindow;
+      const peaks = filterSecondaryPeaks(raw, peakCandidates[key], secPeakThreshold, reversed, rawWindow);
       display.secondaryPeaks = peaks;
       display.secPeakByIdx = strongestAtEachBase(peaks, p => reversed ? length - 1 - p.rawIndex : p.rawIndex);
     }
@@ -1005,10 +1005,6 @@ export function attachTraceViewer({
         recomputeAnnotations();
         draw();
       }
-    },
-    getTrimmedBases(key) {
-      const read = rawReads[key];
-      return read?.trimWindow ? read.bases.slice(...read.trimWindow) : '';
     },
     setSecPeakThreshold(val) {
       const num = parseFloat(val);
