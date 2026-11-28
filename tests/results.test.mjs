@@ -191,7 +191,11 @@ test('primer choice rows use validated full-merge spans and score numbers', () =
   const html = renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, model);
   assert.match(html, /data-primer-site="0,4" aria-pressed="false"/);
   assert.match(html, /data-primer-site="4,8" aria-pressed="true"/);
-  assert.match(html, /Forward primer bases 5–8/);
+  assert.match(html, /F site 1, forward primer, bases 1–4/);
+  assert.match(html, /F site 2, forward primer, bases 5–8/);
+  assert.match(html, /<span>F site 1<\/span>/);
+  assert.match(html, /<span>F site 2<\/span>/);
+  assert.match(html, /Sites with the same letter match the same primer/);
   assert.match(html, /Score 8/);
   assert.doesNotMatch(html, /unsafe/);
   assert.equal((html.match(/class="primer-map-segment primer-binding"/g) || []).length, 2);

@@ -267,7 +267,7 @@ function renderSequenceMap(rows, length, label, selection = null) {
     const choice = row.score !== undefined;
     const cells = `<span>${row.label}</span><span class="primer-map-track">${track}</span><span>${range}${choice ? `<small>Score ${row.score}</small>` : ''}</span>`;
     if (!choice) return `<div class="primer-map-row">${cells}</div>`;
-    return `<button type="button" class="primer-map-row primer-choice" data-primer-direction="${row.direction.toLowerCase()}" data-primer-site="${row.start},${row.end}" aria-pressed="${row.selected}" aria-label="${row.direction} primer bases ${range}, score ${row.score}">${cells}</button>`;
+    return `<button type="button" class="primer-map-row primer-choice" data-primer-direction="${row.direction.toLowerCase()}" data-primer-site="${row.start},${row.end}" aria-pressed="${row.selected}" aria-label="${row.label}, ${row.direction.toLowerCase()} primer, bases ${range}, score ${row.score}">${cells}</button>`;
   }).join('');
   const primerKey = rows.some(row => row.className === 'primer-binding') ? '<span><i class="primer-binding"></i>Primer</span>' : '';
   const trimKey = hasConsensus ? '<span><i class="map-used"></i>Used for consensus</span><span><i class="map-not-used"></i>Not used</span>' : '';
@@ -325,14 +325,15 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
   });
   const primerRows = ['Forward', 'Reverse'].flatMap(direction => {
     const applied = sites.find(site => site.direction === direction);
-    const matches = (model?.primerCandidates?.[direction.toLowerCase()] || []).map(site => ({
-      ...site, selected: site.start + 1 === applied?.start && site.end === applied?.end,
+    const matches = (model?.primerCandidates?.[direction.toLowerCase()] || []).map((site, index) => ({
+      ...site, siteNumber: index + 1, selected: site.start + 1 === applied?.start && site.end === applied?.end,
     }));
     if (applied && !matches.some(site => site.selected)) {
       matches.push({ start: applied.start - 1, end: applied.end, selected: true });
     }
     return matches.map(site => ({
-      ...site, direction, label: `Primer ${direction === 'Forward' ? 'F →' : 'R ←'}`, className: 'primer-binding',
+      ...site, direction, className: 'primer-binding',
+      label: site.siteNumber ? `${direction[0]} site ${site.siteNumber}` : `Primer ${direction === 'Forward' ? 'F →' : 'R ←'}`,
     }));
   });
   const span = model ? model.views.primer_trim.bounds : primerTrimBounds(report, fullReport);
@@ -401,7 +402,7 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
   const orderedRows = [...reads.flatMap(read => [read, ...grouped.get(read)]), ...unassigned];
   if (bounds) orderedRows.push({ label: rejected ? 'Candidate sequence' : 'Consensus', ...bounds, className: 'primer-retained', marks: annotations.consensus });
   const map = renderSequenceMap(orderedRows, full.length, `Primer binding sites on the ${full.length}-base full merge`, rejected ? null : bounds);
-  const prompt = primerRows.some(row => row.score !== undefined) ? ' Click a primer site to trim the sequence.' : '';
+  const prompt = primerRows.some(row => row.siteNumber) ? ' Sites with the same letter match the same primer. Click a numbered site to trim the sequence.' : '';
   const reverseNote = primerRows.some(row => row.direction === 'Reverse') ? ' The reverse primer is reverse-complemented for comparison.' : '';
   return `<p class="small primer-map-note">Positions refer to Full merge.${prompt}${reverseNote}</p>`
     + map + coverageNotices(model, 'primer_trim', overlapPassed) + details;
