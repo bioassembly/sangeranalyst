@@ -95,6 +95,8 @@ The binding map shows where each primer aligns on the full merge. Gapped primer 
 
 Results are organized into **High confidence**, **Full merge**, and **Primer trimmed** tabs. Each tab keeps its sequence, alignment, and export buttons together. The coverage maps show the full assembly context and which region contributes to the selected consensus.
 
+In **Input chromatograms**, use **Download trimmed FASTA** beside either read. The download uses the Mott window shown in the viewer and keeps the read in its original orientation. It is available as soon as that read loads.
+
 The shared **Secondary-peak** table follows the selected tab's consensus positions. Selecting a result opens the original `.ab1` bases in the chromatogram, with a control to return to the results. Peak screening runs on the server after **Analyze**; changing the Mott cutoff or secondary-peak threshold filters the cached markers in the browser. Trimmed regions are excluded.
 
 Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
@@ -103,7 +105,7 @@ Click an `N` in the FASTA view to inspect its chromatogram positions when the re
 
 **NCBI BLASTn** and **NCBI BLASTx** open a new tab with the selected FASTA already filled in. BLASTn searches nucleotide databases. BLASTx translates the DNA and searches protein databases. Choose your search options and click **BLAST** on the NCBI page. Editing reads, primers, or settings disables these actions until you run **Analyze** again. [NCBI BLAST program guide](https://blast.ncbi.nlm.nih.gov/blast/BLAST_guide.pdf)
 
-If the overlap check fails, Full Merge and Primer-Trimmed sequences are still available when the analysis can produce them. The maps label these as candidate sequences. The warnings and text report explain failed overlap, identical uploads, sequences made entirely of `N`s, and results where most called bases have support from only one read. Keep the text report with any sequence you plan to review later.
+If the overlap check fails, Full Merge and Primer-Trimmed sequences are still available when the analysis can produce them. The maps show the consensus span and flag the failed overlap. Warnings and reports also identify identical uploads, sequences made entirely of `N`s, and results where most called bases have support from only one read. Keep the text report with any sequence you plan to review later.
 
 Further interface proposals are recorded in the [improvement plan](docs/UI_IMPROVEMENT_PLAN.md).
 
