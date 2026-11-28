@@ -794,15 +794,24 @@ test('secondary-peak table follows each output consensus coordinate system', () 
   await page.locator('#results').screenshot({ path: '/tmp/sanger-tabbed-mobile.png', style: 'astro-dev-toolbar { display: none; }' });
 }));
 
-test('empty and missing secondary-peak reports are explained separately', () => withPage(async page => {
+test('complete, partial, unavailable and missing peak reports stay distinct across tabs', () => withPage(async page => {
+  const partial = '# Secondary-peak screening partial for "Forward Chromatogram": 8 of 19 read bases screened. No significant secondary peaks in the screened bases.';
+  const unavailable = '# Secondary-peak screening unavailable for "Reverse Chromatogram" in this output.';
   await assemble(page, {
-    outputs: { consensus_strict: report + '# No significant secondary peak in "Forward Chromatogram"\n# No significant secondary peak in "Reverse Chromatogram"', consensus_full: fullReport },
+    outputs: {
+      consensus_strict: report + '# No significant secondary peak in "Forward Chromatogram"\n# No significant secondary peak in "Reverse Chromatogram"',
+      consensus_full: fullReport + partial + '\n' + unavailable,
+    },
     warnings: [],
   });
   assert.match(await page.locator('#sharedPeaks').textContent(), /Forward: no significant/);
   assert.match(await page.locator('#sharedPeaks').textContent(), /Reverse: no significant/);
   await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
-  assert.match(await page.locator('#sharedPeaks').textContent(), /were not included/);
+  assert.match(await page.locator('#sharedPeaks').textContent(), /Forward: screened 8 of 19 read bases.*No significant secondary peaks in the screened bases/);
+  assert.match(await page.locator('#sharedPeaks').textContent(), /Reverse: secondary peaks could not be screened/);
+  assert.equal(await page.locator('.download-fasta-btn[data-target="full"]').isEnabled(), true);
+  const raw = await download(page, page.locator('.download-btn[data-target="full"]'));
+  assert.ok(raw.text.includes(partial));
   await assemble(page);
   assert.match(await page.locator('#sharedPeaks').textContent(), /were not included/);
 }));

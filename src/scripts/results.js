@@ -437,6 +437,12 @@ export function extractSecondaryPeaks(report) {
     const heading = line.match(/^#\s*==== Significant secondary peaks in (Forward|Reverse) Chromatogram:/i);
     const empty = line.match(/^#\s*No significant secondary peak in "(Forward|Reverse) Chromatogram"/i);
     const unscreened = line.match(/^#\s*Secondary-peak screening unavailable for "(Forward|Reverse) Chromatogram"/i);
+    const partial = line.match(/^#\s*Secondary-peak screening partial for "(Forward|Reverse) Chromatogram": (\d+) of (\d+) read bases screened\.( No significant secondary peaks in the screened bases\.)?$/i);
+    if (partial) {
+      results[partial[1].toLowerCase()].coverage = { screened: partial[2], total: partial[3], noPeaks: Boolean(partial[4]) };
+      active = null;
+      continue;
+    }
     if (unscreened) {
       results[unscreened[1].toLowerCase()].status = 'unscreened';
       active = null;
@@ -461,7 +467,8 @@ export function extractSecondaryPeaks(report) {
     if (row) results[active].rows.push({ tracePosition: row[1], position: row[2], primary: row[3], secondary: row[4], percentage: row[5] });
   }
   for (const section of Object.values(results)) {
-    if (section.status === 'detected' && section.rows.length === 0) section.status = 'unavailable';
+    if (section.coverage) section.status = 'partial';
+    else if (section.status === 'detected' && section.rows.length === 0) section.status = 'unavailable';
   }
   return results;
 }
@@ -473,11 +480,17 @@ export function renderSecondaryPeaksHtml(report) {
   const table = rows.length ? `<div class="peak-table-wrap" tabindex="0" aria-label="Secondary peak results"><table class="peak-table"><caption>Detected secondary peaks</caption><thead><tr><th scope="col">Read</th><th scope="col">Trace position</th><th scope="col">Consensus position</th><th scope="col">Primary base</th><th scope="col">Secondary base</th><th scope="col">Peak ratio</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '';
   const messages = {
     none: 'no significant secondary peaks detected.',
-    unscreened: 'secondary peaks could not be screened for this read.',
+    unscreened: 'secondary peaks could not be screened in this output.',
     unavailable: 'secondary-peak results were not included in this report.',
   };
-  const notices = Object.entries(sections).filter(([, section]) => section.status !== 'detected').map(([direction, section]) =>
-    `<p class="small peak-status">${direction === 'forward' ? 'Forward' : 'Reverse'}: ${messages[section.status]}</p>`).join('');
+  const notices = Object.entries(sections).filter(([, section]) => section.status !== 'detected').map(([direction, section]) => {
+    const { coverage } = section;
+    const noPeaks = coverage?.noPeaks && !section.rows.length ? ' No significant secondary peaks in the screened bases.' : '';
+    const message = coverage
+      ? `screened ${coverage.screened} of ${coverage.total} read bases in this output.${noPeaks}`
+      : messages[section.status];
+    return `<p class="small peak-status">${direction === 'forward' ? 'Forward' : 'Reverse'}: ${message}</p>`;
+  }).join('');
   const note = sections.reverse.note ? `<p class="small peak-status">${escapeHtml(sections.reverse.note)}</p>` : '';
   const hint = rows.length ? '<p class="small peak-scroll-hint">Scroll the table sideways for bases and peak ratios →</p>' : '';
   return table + hint + notices + note;

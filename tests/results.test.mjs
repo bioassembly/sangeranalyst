@@ -199,6 +199,22 @@ test('explicit no-peak results stay distinct from missing or malformed secondary
   assert.match(renderSecondaryPeaksHtml(''), /were not included/);
 });
 
+test('partial peak screening reports retained coverage and keeps detected rows', () => {
+  const partialForward = '# Secondary-peak screening partial for "Forward Chromatogram": 3 of 12 read bases screened.';
+  const partialReverse = '# Secondary-peak screening partial for "Reverse Chromatogram": 2 of 15 read bases screened.';
+  const missing = '# Secondary-peak screening unavailable for "Reverse Chromatogram" in this output.';
+  const noPeaks = renderSecondaryPeaksHtml(`${partialForward} No significant secondary peaks in the screened bases.\n${missing}`);
+  assert.match(noPeaks, /Forward: screened 3 of 12 read bases.*No significant secondary peaks.*screened bases/);
+  assert.match(noPeaks, /Reverse: secondary peaks could not be screened/);
+  assert.doesNotMatch(noPeaks, /were not included/);
+  const withPeaks = renderSecondaryPeaksHtml(`${partialForward}\n${peakReport}\n${partialReverse}`);
+  assert.equal((withPeaks.match(/<tr>/g) || []).length, 4);
+  assert.match(withPeaks, /Forward: screened 3 of 12 read bases/);
+  assert.match(withPeaks, /Reverse: screened 2 of 15 read bases/);
+  assert.doesNotMatch(withPeaks, /No significant secondary peaks/);
+  assert.doesNotMatch(renderSecondaryPeaksHtml(partialForward), /No significant secondary peaks/);
+});
+
 test('secondary-peak rendering is separate from alignment and safely escapes report notes', () => {
   const html = renderSecondaryPeaksHtml(peakReport + '# <script>alert(1)</script>');
   assert.equal((html.match(/<tr>/g) || []).length, 4);
