@@ -253,18 +253,25 @@ function mapAnnotations(forward, reverse, sequence) {
 
 function renderSequenceMap(rows, length, label, selection = null) {
   const style = (start, end) => `left:${100 * start / length}%;width:${100 * (end - start) / length}%`;
+  const hasConsensus = rows.some(row => row.className === 'primer-retained');
   const excluded = selection ? [[0, selection.start], [selection.end, length]] : [[0, length]];
   const shading = excluded.filter(([start, end]) => end > start).map(([start, end]) => `<span class="map-excluded" style="${style(start, end)}"></span>`).join('');
-  const boundaries = `<div class="map-boundaries" aria-hidden="true">${shading}${selection ? `<span class="map-selected" style="${style(selection.start, selection.end)}"></span>` : ''}</div>`;
+  const boundaries = hasConsensus ? `<div class="map-boundaries" aria-hidden="true">${shading}${selection ? `<span class="map-selected" style="${style(selection.start, selection.end)}"></span>` : ''}</div>` : '';
   const tracks = rows.map(row => {
     const marks = (row.marks || []).filter(mark => mark.start < row.end && mark.end > row.start).map(mark => {
       const start = Math.max(row.start, mark.start), end = Math.min(row.end, mark.end);
       return `<span class="map-site map-${mark.type}" style="${style(start, end)}" title="${mark.type === 'mixed' ? 'Mixed base' : mark.type === 'uncalled' ? 'Uncalled base' : mark.type === 'gap' ? 'Gap' : 'Mismatch'}: Full merge ${start + 1}${end > start + 1 ? '–' + end : ''}"></span>`;
     }).join('');
-    return `<div class="primer-map-row"><span>${row.label}</span><div class="primer-map-track">${row.end > row.start ? `<span class="primer-map-segment ${row.className}" style="${style(row.start, row.end)}"></span>${marks}` : ''}</div><span>${row.end > row.start ? `${row.start + 1}–${row.end}` : 'None'}</span></div>`;
+    const range = row.end > row.start ? `${row.start + 1}–${row.end}` : 'None';
+    const track = row.end > row.start ? `<span class="primer-map-segment ${row.className}" style="${style(row.start, row.end)}"></span>${marks}` : '';
+    const choice = row.score !== undefined;
+    const cells = `<span>${row.label}</span><span class="primer-map-track">${track}</span><span>${range}${choice ? `<small>Score ${row.score}</small>` : ''}</span>`;
+    if (!choice) return `<div class="primer-map-row">${cells}</div>`;
+    return `<button type="button" class="primer-map-row primer-choice" data-primer-direction="${row.direction.toLowerCase()}" data-primer-site="${row.start},${row.end}" aria-pressed="${row.selected}" aria-label="${row.direction} primer bases ${range}, score ${row.score}">${cells}</button>`;
   }).join('');
   const primerKey = rows.some(row => row.className === 'primer-binding') ? '<span><i class="primer-binding"></i>Primer</span>' : '';
-  const legend = `<div class="map-key" aria-label="Coverage map legend"><span><i class="map-used"></i>Used for consensus</span><span><i class="map-not-used"></i>Not used</span>${primerKey}<span><i class="map-mismatch"></i>Mismatch</span><span><i class="map-mixed"></i>Mixed base</span><span><i class="map-gap"></i>Gap</span><span aria-label="Uncalled bases"><i class="map-uncalled"></i><code class="map-n-key">NNNN</code></span></div>`;
+  const trimKey = hasConsensus ? '<span><i class="map-used"></i>Used for consensus</span><span><i class="map-not-used"></i>Not used</span>' : '';
+  const legend = `<div class="map-key" aria-label="Coverage map legend">${trimKey}${primerKey}<span><i class="map-mismatch"></i>Mismatch</span><span><i class="map-mixed"></i>Mixed base</span><span><i class="map-gap"></i>Gap</span><span aria-label="Uncalled bases"><i class="map-uncalled"></i><code class="map-n-key">NNNN</code></span></div>`;
   return `<div class="primer-map" role="group" aria-label="${label}"><div class="sequence-map-body">${tracks}${boundaries}</div><div class="primer-map-axis"><span>${length} bp</span></div>${legend}</div>`;
 }
 
@@ -316,26 +323,36 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
     if (start < 1 || end < start || end > full.length) return [];
     return [{ direction, start, end }];
   });
-  const bounds = model ? model.views.primer_trim.bounds : primerTrimBounds(report, fullReport);
-  if (!sites.length && !bounds) return '<p class="small primer-map-note">No confidently anchored primer sites were returned. Review the primer warnings.</p>';
+  const primerRows = ['Forward', 'Reverse'].flatMap(direction => {
+    const applied = sites.find(site => site.direction === direction);
+    const matches = (model?.primerCandidates?.[direction.toLowerCase()] || []).map(site => ({
+      ...site, selected: site.start + 1 === applied?.start && site.end === applied?.end,
+    }));
+    if (applied && !matches.some(site => site.selected)) {
+      matches.push({ start: applied.start - 1, end: applied.end, selected: true });
+    }
+    return matches.map(site => ({
+      ...site, direction, label: `Primer ${direction === 'Forward' ? 'F →' : 'R ←'}`, className: 'primer-binding',
+    }));
+  });
+  const span = model ? model.views.primer_trim.bounds : primerTrimBounds(report, fullReport);
+  const bounds = span?.start === 0 && span.end === full.length ? null : span;
+  if (!primerRows.length && !bounds) return '<p class="small primer-map-note">No primer binding sites to display.</p>';
   const readRows = model || reportReadRows(fullReport);
   const annotations = mapAnnotations(readRows.forward, readRows.reverse, full);
-  const mapRows = [];
+  const reads = [];
   for (const [read, label, className] of [['forward', 'Forward →', 'read-forward'], ['reverse', 'Reverse ←', 'read-reverse']]) {
     const sequence = readRows[read];
     const start = sequence.search(/[^-]/);
-    if (sequence.length === full.length && start >= 0) mapRows.push({ label, read, sequence, start, end: sequence.replace(/-+$/, '').length, className, marks: annotations[read] });
+    if (sequence.length === full.length && start >= 0) reads.push({ label, read, sequence, start, end: sequence.replace(/-+$/, '').length, className, marks: annotations[read] });
   }
-  const primerRowOffset = mapRows.length;
-  mapRows.push(...sites.map(site => ({ label: `Primer ${site.direction === 'Forward' ? 'F →' : 'R ←'}`, start: site.start - 1, end: site.end, className: 'primer-binding' })));
   const rejected = overlapPassed === false;
-  mapRows.push({ label: rejected && bounds ? 'Candidate sequence' : 'Consensus', start: bounds?.start ?? 0, end: bounds?.end ?? 0, className: 'primer-retained', marks: annotations.consensus });
-  const details = sites.map((site, siteIndex) => {
+  const details = sites.map(site => {
     const heading = site.direction === 'Forward' ? '# Primer Forward Alignment' : '# Primer Reverse Alignment';
     const section = source.slice(source.indexOf(heading) + heading.length).split(/# Primer (?:Forward|Reverse) Alignment|# No significant secondary|# ==== Significant secondary/)[0];
     const lines = source.includes(heading) ? section.split(/\r?\n/) : [];
     const blocks = [];
-    const primerRow = mapRows[primerRowOffset + siteIndex];
+    const primerRow = primerRows.find(row => row.selected && row.direction === site.direction);
     primerRow.marks = [];
     for (let i = 0; i < lines.length - 2; i++) {
       const consensus = lines[i].match(/^consensus\s+(\d+)\s+([ACGTNRYKMSWBDHV-]+)\s+(\d+)\s*$/i);
@@ -372,19 +389,21 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
   }).join('');
   // Place primers beside the read covering the binding site. If both cover it
   // equally, use the opposite template strand (F primer on reverse, R on forward).
-  const reads = mapRows.slice(0, primerRowOffset);
   const grouped = new Map(reads.map(read => [read, []]));
   const unassigned = [];
-  sites.forEach((site, index) => {
+  for (const site of primerRows) {
     const preferred = site.direction === 'Forward' ? 'reverse' : 'forward';
-    const candidates = reads.map(read => ({ read, covered: read.sequence.slice(site.start - 1, site.end).replace(/-/g, '').length }))
+    const candidates = reads.map(read => ({ read, covered: read.sequence.slice(site.start, site.end).replace(/-/g, '').length }))
       .filter(candidate => candidate.covered > 0)
       .sort((a, b) => b.covered - a.covered || Number(b.read.read === preferred) - Number(a.read.read === preferred));
-    (candidates.length ? grouped.get(candidates[0].read) : unassigned).push(mapRows[primerRowOffset + index]);
-  });
-  const orderedRows = [...reads.flatMap(read => [read, ...grouped.get(read)]), ...unassigned, mapRows.at(-1)];
+    (candidates.length ? grouped.get(candidates[0].read) : unassigned).push(site);
+  }
+  const orderedRows = [...reads.flatMap(read => [read, ...grouped.get(read)]), ...unassigned];
+  if (bounds) orderedRows.push({ label: rejected ? 'Candidate sequence' : 'Consensus', ...bounds, className: 'primer-retained', marks: annotations.consensus });
   const map = renderSequenceMap(orderedRows, full.length, `Primer binding sites on the ${full.length}-base full merge`, rejected ? null : bounds);
-  return '<p class="small primer-map-note">Positions refer to Full merge. The reverse primer is reverse-complemented for comparison.</p>'
+  const prompt = primerRows.some(row => row.score !== undefined) ? ' Click a primer site to trim the sequence.' : '';
+  const reverseNote = primerRows.some(row => row.direction === 'Reverse') ? ' The reverse primer is reverse-complemented for comparison.' : '';
+  return `<p class="small primer-map-note">Positions refer to Full merge.${prompt}${reverseNote}</p>`
     + map + coverageNotices(model, 'primer_trim', overlapPassed) + details;
 }
 
@@ -453,11 +472,16 @@ export function outputConflictSites(report, fullReport, primerTrimmed = false) {
     .map(row => ({ ...row, position: row.position - bounds.start, alignmentPosition: row.alignmentPosition - bounds.start })) };
 }
 
-export function primerTrimNotice(result) {
+export function primerTrimRepeatsFullMerge(outputs) {
+  const trimmed = extractCleanFasta(outputs.primer_trim).seq;
+  return trimmed.length > 0 && trimmed === extractCleanFasta(outputs.consensus_full).seq;
+}
+
+export function primerTrimNotice(result, repeatsFullMerge = primerTrimRepeatsFullMerge(result.outputs)) {
   const report = result.outputs.primer_trim;
   if (!report) return '';
-  const sequence = extractCleanFasta(report).seq;
-  if (!sequence) return 'No primer could be used to trim this result.';
+  if (repeatsFullMerge) return 'No primer trim was applied. See Full merge for the sequence.';
+  if (!extractCleanFasta(report).seq) return 'No primer could be used to trim this result.';
   const used = ['forward', 'reverse'].filter(direction => {
     if (result.alignment) return Boolean(result.alignment.primerSites[direction]);
     const status = result.analysis?.primer_outcomes?.[direction]?.status;
@@ -465,10 +489,7 @@ export function primerTrimNotice(result) {
   });
   if (used.length === 2) return '';
   if (!used.length) {
-    const full = extractCleanFasta(result.outputs.consensus_full).seq;
-    const reason = sequence === full ? 'This sequence matches Full merge.'
-      : result.overlapPassed ? 'This sequence keeps the part covered by both reads.'
-      : 'See the map below for the bases kept.';
+    const reason = result.overlapPassed ? 'This sequence keeps the part covered by both reads.' : 'See the map for the bases kept.';
     return `No primer was used for trimming. ${reason}`;
   }
   const other = used[0] === 'forward' ? 'reverse' : 'forward';
@@ -476,25 +497,6 @@ export function primerTrimNotice(result) {
   const boundary = result.overlapPassed ? ' The other end follows the read overlap.' : '';
   return `Only the ${used[0]} primer was used.${reason}${boundary}`;
 }
-
-export function renderPrimerChoicesHtml(model, selections) {
-  return Object.entries(model?.primerCandidates || {}).map(([direction, candidates]) => {
-    const label = direction === 'forward' ? 'Forward primer' : 'Reverse primer';
-    const rows = candidates.map(({ start, end, score }) => {
-      const span = `${start},${end}`;
-      const selected = selections?.[direction] === span;
-      const left = 100 * start / model.full.length;
-      const width = 100 * (end - start) / model.full.length;
-      return `<button type="button" class="result-btn primer-map-row primer-choice" data-primer-direction="${direction}" data-primer-site="${span}" aria-pressed="${selected}">
-        <span>Bases ${start + 1}–${end}</span><span class="primer-map-track" aria-hidden="true"><span class="primer-map-segment primer-binding" style="left:${left}%;width:${width}%"></span></span><span>Score ${score}</span>
-      </button>`;
-    }).join('');
-    return `<div class="primer-choice-group" role="group" aria-label="${label} sites">
-      <h5>${label}</h5><div class="primer-choice-list">${rows}</div>
-    </div>`;
-  }).join('');
-}
-
 
 // Read each output's own report: primer-trimmed peak positions are already
 // remapped by the API and must not be borrowed from the full-merge summary.

@@ -12,7 +12,7 @@ import {
   normalizePrimer,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
-import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimNotice, renderPrimerChoicesHtml, displayAnalysisWarnings } from './results.js';
+import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
 
 const runState = createRunState();
 let busy = false;
@@ -435,9 +435,10 @@ const RESULT_LABELS = {
 const OUTPUT_KEYS = { strict: 'consensus_strict', full: 'consensus_full', primerTrim: 'primer_trim' };
 const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
 const resultTraceViews = new Map();
-const primerChoices = document.getElementById('primerChoices');
-const primerChoiceMap = document.getElementById('primerChoiceMap');
+const primerBindingResults = document.getElementById('primerBindingResults');
+const primerTrimOutput = document.getElementById('primerTrimOutput');
 const primerChoiceStatus = document.getElementById('primerChoiceStatus');
+const sharedPeakSection = document.getElementById('sharedPeakSection');
 let traceReturnTarget = null;
 
 function selectResultTab(id, focus = false) {
@@ -449,7 +450,8 @@ function selectResultTab(id, focus = false) {
     tab.tabIndex = selected ? 0 : -1;
     document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
   }
-  if (runState.result) {
+  sharedPeakSection.hidden = id === 'primerTrim' && primerTrimOutput.hidden;
+  if (runState.result && !sharedPeakSection.hidden) {
     document.getElementById('sharedPeaks').innerHTML = renderSecondaryPeaksHtml(runState.result.outputs[OUTPUT_KEYS[id]]);
     document.getElementById('peakCoordinateContext').textContent = `Consensus positions refer to the ${chosen.textContent.toLowerCase()} sequence.`;
   }
@@ -497,7 +499,7 @@ function setResultActions(enabled) {
     const hasSequence = extractCleanFasta(report).seq.length > 0;
     button.disabled = !enabled || (id ? (button.classList.contains('copy-btn') || button.classList.contains('download-btn') ? !report : !hasSequence) : false);
   });
-  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action], #primerChoices button').forEach(button => {
+  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action], [data-primer-site]').forEach(button => {
     button.disabled = !enabled;
   });
 }
@@ -656,25 +658,23 @@ document.getElementById('traceReset').addEventListener('click', () => {
 
 function renderResults(result, selectedOutput) {
   clearResultTraceReview();
-  for (const id of Object.keys(OUTPUT_KEYS)) {
-    renderOutput(id, result);
-  }
   const { outputs, alignment, overlapPassed } = result;
+  const repeatsFullMerge = primerTrimRepeatsFullMerge(outputs);
+  primerTrimOutput.hidden = repeatsFullMerge;
+  for (const id of Object.keys(OUTPUT_KEYS)) {
+    if (id !== 'primerTrim' || !repeatsFullMerge) renderOutput(id, result);
+  }
   document.getElementById('fullReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, undefined, alignment, overlapPassed);
   document.getElementById('strictReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, outputs.consensus_strict || '', alignment, overlapPassed);
   document.getElementById('peakThreshold').textContent = `Secondary peak threshold: ${result.request.settings.secondary_peak_threshold}% of the primary peak height.`;
   document.getElementById('primerTrimTab').hidden = !result.outputs.primer_trim;
-  document.getElementById('primerBindingResults').innerHTML = result.outputs.primer_trim
+  primerBindingResults.innerHTML = result.outputs.primer_trim
     ? renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, alignment, overlapPassed) : '';
   selectResultTab(selectedOutput);
   const primerStatus = document.getElementById('primerOutcome');
-  const notice = primerTrimNotice(result);
+  const notice = primerTrimNotice(result, repeatsFullMerge);
   primerStatus.textContent = notice;
   primerStatus.hidden = !notice;
-  const selections = result.request.primerSelections;
-  primerChoiceMap.innerHTML = renderPrimerChoicesHtml(alignment, selections);
-  primerChoices.hidden = !primerChoiceMap.firstElementChild;
-  document.getElementById('primerChoicesReset').hidden = !Object.keys(selections || {}).length;
   primerChoiceStatus.textContent = '';
   const banner = document.getElementById('server-warn');
   banner.textContent = displayAnalysisWarnings(result.warnings).join('\n');
@@ -736,19 +736,19 @@ function analysisErrorMessage(error) {
   return error.message || 'Analysis failed. Please try again.';
 }
 
-primerChoices.addEventListener('click', async event => {
-  const button = event.target.closest('button');
+primerBindingResults.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-primer-site]');
   if (!button || busy || !runState.isFresh() || button.getAttribute('aria-pressed') === 'true') return;
   const current = runState.result.request;
   const { primerDirection, primerSite } = button.dataset;
-  const primerSelections = primerDirection ? { ...current.primerSelections, [primerDirection]: primerSite } : {};
+  const primerSelections = { ...current.primerSelections, [primerDirection]: primerSite };
   const requestId = runState.begin({ keepResult: true });
   setBusyState(true);
   primerChoiceStatus.textContent = 'Updating the primer-trimmed sequence…';
   try {
     if (await submitAnalysis({ ...current, primerSelections }, requestId, 'primerTrim')) {
       const length = extractCleanFasta(runState.result.outputs.primer_trim).seq.length;
-      primerChoiceStatus.textContent = primerDirection ? `Primer choice applied. ${length} bases kept.` : 'Automatic trimming restored.';
+      primerChoiceStatus.textContent = `Primer choice applied. ${length} bases kept.`;
     }
   } catch (error) {
     if (runState.isCurrent(requestId)) primerChoiceStatus.textContent = analysisErrorMessage(error);
@@ -756,9 +756,7 @@ primerChoices.addEventListener('click', async event => {
     setBusyState(false);
     setResultActions(runState.isFresh());
     if (runState.isCurrent(requestId) && (document.activeElement === button || document.activeElement === document.body)) {
-      const target = primerDirection
-        ? primerChoiceMap.querySelector(`[data-primer-direction="${primerDirection}"][data-primer-site="${primerSite}"]`)
-        : primerChoiceMap.querySelector('button');
+      const target = primerBindingResults.querySelector(`[data-primer-direction="${primerDirection}"][data-primer-site="${primerSite}"]`);
       target?.focus();
     }
   }
