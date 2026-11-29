@@ -602,6 +602,7 @@ test('local Flask: resizing a trim range updates FASTAs and trace links', { skip
   const trace = fileURLToPath(new URL('../../../sangeranalyst-api/tests/fixtures/single_read.ab1', import.meta.url));
   await page.getByLabel('Chromatogram (.ab1)', { exact: true }).setInputFiles(trace);
   await page.locator('#manualTrimming > summary').click();
+  await page.getByRole('button', { name: 'Reset view' }).click();
   const canvas = page.locator('#traceCanvasF');
   await trimEdge(page, canvas, 'start').waitFor({ timeout: 5000 });
   await trimEdge(page, canvas, 'end').waitFor({ timeout: 5000 });
@@ -657,8 +658,21 @@ test('paired trim edges resize independently in original read coordinates', () =
   const cursor = () => reverse.evaluate(canvas => getComputedStyle(canvas).cursor);
   const grab = await cursor();
   assert.match(grab, /^url\(.+\) 12 12, grab$/);
+  const scroll = page.locator('#traceScrollBar');
+  const viewport = () => scroll.evaluate(el => ({ position: el.scrollLeft, zoom: el.scrollWidth }));
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  await zoomIn.click();
+  await zoomIn.click();
+  await scroll.evaluate(el => new Promise(resolve => {
+    el.addEventListener('scroll', () => requestAnimationFrame(resolve), { once: true });
+    el.scrollLeft += 300;
+  }));
+  const beforeOpening = await viewport();
   const manual = page.locator('#manualTrimming > summary');
   await manual.click();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual(await viewport(), beforeOpening, 'Opening manual trimming preserves pan and zoom');
+  await page.getByRole('button', { name: 'Reset view' }).click();
   await trimEdge(page, reverse, 'start').waitFor();
   await trimEdge(page, reverse, 'end').waitFor();
   assert.equal(await cursor(), grab);
@@ -670,9 +684,8 @@ test('paired trim edges resize independently in original read coordinates', () =
   const childStyle = await page.locator('#trimBaseNumbers > summary').evaluate(headingStyle);
   assert.notEqual(childStyle.color, parentStyle.color);
   assert.ok(childStyle.fontSize < parentStyle.fontSize);
-  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await zoomIn.click();
   const box = await reverse.boundingBox();
-  const scroll = page.locator('#traceScrollBar');
   const beforePan = await scroll.evaluate(el => el.scrollLeft);
   await dragOnTrace(page, reverse, box.width / 2 + 25, box.width / 2 - 25);
   assert.notEqual(await scroll.evaluate(el => el.scrollLeft), beforePan);
@@ -705,8 +718,10 @@ test('paired trim edges resize independently in original read coordinates', () =
   assert.equal(await page.locator('#trimStatusF').isVisible(), false);
   assert.equal(await page.locator('#trimStatusR').isVisible(), false);
   assert.equal(await reset.isDisabled(), true);
+  const beforeClosing = await viewport();
   await manual.click();
   await trimEdge(page, reverse, 'start').waitFor({ state: 'hidden' });
+  assert.deepEqual(await viewport(), beforeClosing, 'Closing manual trimming preserves pan and zoom');
   assert.equal(await cursor(), grab);
 }));
 
