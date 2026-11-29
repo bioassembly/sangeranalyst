@@ -315,9 +315,7 @@ pre{
   border-radius:12px;
   box-shadow:0 8px 24px rgba(16,24,40,0.06);
 }
-.citation-note { font-size: 14px; color: var(--muted); }
-.citation-note h3 { margin: 0; font-size: inherit; font-weight: 600; }
-.citation-note p { margin: var(--space-xxs) 0; overflow-wrap: anywhere; }
+.how > p.small { margin-top: var(--space-xs); overflow-wrap: anywhere; }
 
 /* --- FOOTER --- */
 footer{
