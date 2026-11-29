@@ -493,7 +493,7 @@ export function renderConsensusHtml(fasta, sites = [], uncalled = [], { read = f
 export function renderReadFastaLegend(sequence) {
   const shown = new Set(sequence);
   return baseCodes.filter(([code]) => shown.has(code)).map(([code, bases]) =>
-    `<li><span class="${code === 'N' ? 'uncalled' : 'amb'}">${code}</span> ${code === 'N' ? 'Unresolved base' : bases}</li>`).join('');
+    `<li><span class="${code === 'N' ? 'uncalled' : 'amb'}">${code}</span> = ${code === 'N' ? 'Unknown base' : bases}</li>`).join('');
 }
 
 // "Position" in a conflict table is one-based in that report's consensus.
