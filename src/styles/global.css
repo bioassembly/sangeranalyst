@@ -240,21 +240,10 @@ button.secondary:disabled{opacity:0.6;cursor:wait}
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-xs);
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 500;
 }
-.analysis-settings-header h2 { margin: 0; font: inherit; }
-.analysis-settings-header .secondary {
-  margin: 0;
-  padding: 6px 10px;
-  min-height: 32px;
-  border-color: #d7dde6;
-  color: inherit;
-  font: inherit;
-}
+.analysis-settings-header h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.analysis-settings-header .secondary { margin: 0 0 0 auto; padding: 6px 10px; min-height: 32px; }
 
 /* --- RESULT SECTION --- */
 .result-section{
