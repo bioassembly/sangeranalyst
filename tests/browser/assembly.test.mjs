@@ -389,8 +389,12 @@ test('the versioned citation appears in a matching panel and can be copied', () 
   const apa = 'Bioassembly. (2026). SangerAnalyst (Version 1.3.0) [Computer software]. https://bioassembly.github.io/sangeranalyst/';
   assert.equal(await citation.locator('#citationApa').textContent(), apa);
   const panelStyle = element => {
-    const { backgroundColor, borderRadius, boxShadow } = getComputedStyle(element);
-    return { backgroundColor, borderRadius, boxShadow };
+    const { backgroundColor, borderRadius, boxShadow, padding } = getComputedStyle(element);
+    const textStyle = tag => {
+      const { color, fontSize, fontWeight, margin } = getComputedStyle(element.querySelector(tag));
+      return { color, fontSize, fontWeight, margin };
+    };
+    return { backgroundColor, borderRadius, boxShadow, padding, heading: textStyle('h3'), body: textStyle('p') };
   };
   assert.deepEqual(await citation.evaluate(panelStyle), await page.locator('.how').filter({ has: how }).evaluate(panelStyle));
   assert.equal(await citation.getByText('BibTeX', { exact: true }).count(), 0);

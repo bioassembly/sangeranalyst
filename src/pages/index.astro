@@ -432,16 +432,16 @@ const readTabs = [
       </div>
     </div>
 
-    <section class="how citation-note" id="citation" aria-labelledby="citationTitle" tabindex="-1">
+    <section class="how" id="citation" aria-labelledby="citationTitle" tabindex="-1">
       <h3 id="citationTitle">Cite SangerAnalyst</h3>
-      <p id="citationApa">Bioassembly. (2026). <cite>SangerAnalyst</cite> (Version {version}) [Computer software]. <a href={citationUrl}>{citationUrl}</a></p>
-      <button class="text-info-btn" id="copyCitationBtn" type="button">Copy citation</button>
+      <p class="small" id="citationApa">Bioassembly. (2026). <cite>SangerAnalyst</cite> (Version {version}) [Computer software]. <a href={citationUrl}>{citationUrl}</a></p>
+      <button class="secondary" id="copyCitationBtn" type="button">Copy citation</button>
       <div id="citationCopyStatus" role="status"></div>
     </section>
 
     <div class="how">
       <h3>How Does It Work?</h3>
-      <p class="small" style="margin-top:8px">
+      <p class="small">
         SangerAnalyst trims poor-quality ends and screens each chromatogram for secondary peaks. Each read has a FASTA with primary calls and a FASTA with mixed-base codes. With two reads, SangerAnalyst also aligns the pair, checks the overlap, and builds a consensus. Optional primers can trim a single read or the paired consensus.
       </p>
     </div>
