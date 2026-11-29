@@ -167,7 +167,15 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToolti
 const traceSection = document.getElementById('traceSection');
 const traceMeta = document.getElementById('traceMeta');
 const tracePeakSelect = document.getElementById('tracePeakSelect');
+const singleReadMode = document.getElementById('singleReadMode');
+const inputF = document.getElementById('fileF');
+const inputR = document.getElementById('fileR');
+const inputSingle = document.getElementById('fileSingle');
 let tracePeaks = new Map();
+
+function activeReadInputs() {
+  return singleReadMode.checked ? [inputSingle] : [inputF, inputR];
+}
 
 function updateTracePeakDetail(key, focus = false) {
   const peak = tracePeaks.get(key);
@@ -177,7 +185,8 @@ function updateTracePeakDetail(key, focus = false) {
   prompt.hidden = Boolean(peak);
   if (!peak) return;
   tracePeakSelect.value = key;
-  document.getElementById('tracePeakPosition').textContent = `${peak.direction} read, base ${peak.position}`;
+  const label = singleReadMode.checked ? 'Read' : `${peak.direction} read`;
+  document.getElementById('tracePeakPosition').textContent = `${label}, base ${peak.position}`;
   document.getElementById('tracePrimaryBase').textContent = peak.primaryBase;
   document.getElementById('tracePrimaryBase').dataset.base = peak.primaryBase;
   document.getElementById('traceSecondaryBase').textContent = peak.secondaryBase;
@@ -196,7 +205,8 @@ function updateTracePeaks(peaks) {
   tracePeaks = new Map(peaks.map(peak => [peak.key, peak]));
   tracePeakSelect.replaceChildren(new Option('Choose a peak', ''));
   for (const peak of peaks) {
-    tracePeakSelect.add(new Option(`${peak.direction} read ${peak.position}: ${peak.primaryBase} / ${peak.secondaryBase}`, peak.key));
+    const label = singleReadMode.checked ? 'Read' : `${peak.direction} read`;
+    tracePeakSelect.add(new Option(`${label} ${peak.position}: ${peak.primaryBase} / ${peak.secondaryBase}`, peak.key));
   }
   document.getElementById('tracePeakInspector').hidden = peaks.length === 0;
   updateTracePeakDetail(tracePeaks.has(selected) ? selected : '');
@@ -232,7 +242,7 @@ secPeakInput.addEventListener('input', () => {
   if (Number.isFinite(v) && v >= 1 && v <= 100) traceViewer.setSecPeakThreshold(v);
 });
 
-const traceFiles = { F: null, R: null };
+const traceFiles = new Map();
 let traceRefreshGen = 0;
 
 function setInlineError(inputId, msg) {
@@ -253,7 +263,8 @@ function setInlineError(inputId, msg) {
 
 async function refreshTraces() {
   const myGen = ++traceRefreshGen;
-  const f = traceFiles.F, r = traceFiles.R;
+  const [first, second] = activeReadInputs();
+  const f = traceFiles.get(first), r = traceFiles.get(second);
   if (!f && !r) {
     traceViewer.clear();
     traceSection.style.display = 'none';
@@ -271,7 +282,8 @@ async function refreshTraces() {
     catch { notes.push(`"${r.name}" is not a valid ABIF chromatogram`); }
   }
   if (myGen !== traceRefreshGen) return;
-  for (const [label, read] of [['Forward', fwd], ['Reverse', rev]]) {
+  const firstLabel = second ? 'Forward' : 'Read';
+  for (const [label, read] of [[firstLabel, fwd], ['Reverse', rev]]) {
     if (read?.positionsKnown === false) notes.push(`${label} trace uses estimated base positions. Exact trace links are unavailable`);
   }
 
@@ -280,6 +292,7 @@ async function refreshTraces() {
   document.getElementById('tracePeakStatus').hidden = false;
   const overlapStats = traceViewer.setData(fwd, rev, f?.name ?? '', r?.name ?? '');
 
+  document.getElementById('traceLabelF').textContent = firstLabel;
   const labelR = document.getElementById('traceLabelR');
   if (rev && overlapStats?.revComplemented) {
     labelR.textContent = 'Reverse (reverse-complemented)';
@@ -301,28 +314,28 @@ async function refreshTraces() {
   }
 }
 
-async function validateAb1Field(inputId, which, triggerRefresh = true) {
+async function validateAb1Field(input, triggerRefresh = true) {
   updateAnalyzeButton();
   invalidateResults();
   traceViewer.setPeakCandidates(null);
-  const input = document.getElementById(inputId);
   const file = input.files[0];
   let validFile = null;
-  setInlineError(inputId, null);
+  setInlineError(input.id, null);
+  input.removeAttribute('aria-invalid');
   if (file) {
     if (file.size > MAX_INPUT_BYTES) {
-      setInlineError(inputId, 'File is larger than 5 MB.');
+      setInlineError(input.id, 'File is larger than 5 MB.');
     } else {
       const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
       if (input.files[0] !== file) return;
       if (String.fromCharCode(...head) !== 'ABIF') {
-        setInlineError(inputId, 'This does not look like an ABIF chromatogram (missing ABIF signature).');
+        setInlineError(input.id, 'This does not look like an ABIF chromatogram (missing ABIF signature).');
       } else {
         validFile = file;
       }
     }
   }
-  traceFiles[which] = validFile;
+  traceFiles.set(input, validFile);
   if (triggerRefresh) await refreshTraces();
 }
 
@@ -332,8 +345,9 @@ function setInputFile(input, file) {
   input.files = dt.files;
 }
 
-document.getElementById('fileF').addEventListener('change', () => validateAb1Field('fileF', 'F'));
-document.getElementById('fileR').addEventListener('change', () => validateAb1Field('fileR', 'R'));
+for (const input of [inputF, inputR, inputSingle]) {
+  input.addEventListener('change', () => validateAb1Field(input));
+}
 
 // ==================== SWAP READS & DRAG-AND-DROP PAIRING ===================
 const swapReadsBtn = document.getElementById('swapReadsBtn');
@@ -341,15 +355,13 @@ swapReadsBtn?.addEventListener('click', async () => {
   if (busy) return;
   setBusyState(true);
   try {
-    const inputF = document.getElementById('fileF');
-    const inputR = document.getElementById('fileR');
     const curF = inputF.files[0] || null;
     const curR = inputR.files[0] || null;
     if (!curF && !curR) return;
     setInputFile(inputF, curR);
     setInputFile(inputR, curF);
-    await validateAb1Field('fileF', 'F', false);
-    await validateAb1Field('fileR', 'R', false);
+    await validateAb1Field(inputF, false);
+    await validateAb1Field(inputR, false);
     await refreshTraces();
     setStatus('Swapped Forward and Reverse reads.');
   } finally { setBusyState(false); setResultActions(runState.isFresh()); }
@@ -384,11 +396,20 @@ uploadSection?.addEventListener('drop', async (e) => {
   e.preventDefault();
   setBusyState(true);
   try {
+    if (singleReadMode.checked) {
+      if (ab1Files.length !== 1) {
+        setStatus('Drop one .ab1 file for single-read analysis.', true);
+        return;
+      }
+      const file = ab1Files[0];
+      setInputFile(inputSingle, file);
+      await validateAb1Field(inputSingle);
+      setStatus(`Loaded "${file.name}".`);
+      return;
+    }
 
     const targetZoneR = e.target.closest?.('#dropZoneR');
     const targetZoneF = e.target.closest?.('#dropZoneF');
-    const inputF = document.getElementById('fileF');
-    const inputR = document.getElementById('fileR');
 
     if (ab1Files.length > 2) {
       setStatus('Use one read pair at a time. Select a Forward and Reverse file explicitly.', true);
@@ -416,8 +437,8 @@ uploadSection?.addEventListener('drop', async (e) => {
       if (fileR) setInputFile(inputR, fileR);
     }
 
-    await validateAb1Field('fileF', 'F', false);
-    await validateAb1Field('fileR', 'R', false);
+    await validateAb1Field(inputF, false);
+    await validateAb1Field(inputR, false);
     await refreshTraces();
     setStatus(ab1Files.length >= 2
       ? `Paired "${inputF.files[0]?.name || ''}" (F) and "${inputR.files[0]?.name || ''}" (R).`
@@ -446,6 +467,13 @@ const primerTrimOutput = document.getElementById('primerTrimOutput');
 const sharedPeakSection = document.getElementById('sharedPeakSection');
 let traceReturnTarget = null;
 
+function resultFasta(result, id) {
+  const { fasta } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
+  if (result.request.files.reverse) return fasta;
+  const header = { readF: 'Single_Read', readFMixed: 'Single_Read_IUPAC' }[id];
+  return header ? fasta.replace(/^>[^\n]+/, `>${header}`) : fasta;
+}
+
 function selectResultTab(id, focus = false) {
   const chosen = resultTabs.find(tab => tab.dataset.output === id && !tab.hidden);
   if (!chosen) return;
@@ -458,9 +486,11 @@ function selectResultTab(id, focus = false) {
   sharedPeakSection.hidden = id === 'primerTrim' && primerTrimOutput.hidden;
   if (runState.result && !sharedPeakSection.hidden) {
     const direction = READ_DIRECTIONS[id];
-    document.getElementById('sharedPeaks').innerHTML = renderSecondaryPeaksHtml(runState.result.outputs[OUTPUT_KEYS[id]], direction);
+    const { request, outputs } = runState.result;
+    const readLabel = request.files.reverse ? undefined : 'Read';
+    document.getElementById('sharedPeaks').innerHTML = renderSecondaryPeaksHtml(outputs[OUTPUT_KEYS[id]], direction, readLabel);
     document.getElementById('peakCoordinateContext').textContent = direction
-      ? `Read positions refer to the trimmed ${direction} FASTA.`
+      ? 'Read positions refer to the trimmed FASTA.'
       : `Consensus positions refer to the ${chosen.textContent.toLowerCase()} sequence.`;
   }
   if (focus) chosen.focus();
@@ -513,8 +543,22 @@ function setResultActions(enabled) {
 }
 
 function updateAnalyzeButton() {
-  analyzeBtn.disabled = busy || !['fileF', 'fileR'].some(id => document.getElementById(id).files.length);
+  analyzeBtn.disabled = busy || !activeReadInputs().every(input => input.files.length > 0);
 }
+
+function updateReadMode() {
+  const single = singleReadMode.checked;
+  document.getElementById('singleReadUpload').hidden = !single;
+  document.getElementById('pairedReads').hidden = single;
+  document.getElementById('pairedPrimers').hidden = single;
+  updateAnalyzeButton();
+  setStatus('');
+  traceViewer.setPeakCandidates(null);
+  traceSection.style.display = 'none';
+  refreshTraces();
+}
+singleReadMode.addEventListener('change', updateReadMode);
+updateReadMode();
 
 function setBusyState(next) {
   busy = next;
@@ -672,6 +716,9 @@ document.getElementById('traceReset').addEventListener('click', () => {
 function renderResults(result) {
   clearResultTraceReview();
   const { outputs, alignment, overlapPassed } = result;
+  const forwardLabel = result.request.files.reverse ? 'Forward read' : 'Single read';
+  document.getElementById('readFTab').textContent = forwardLabel;
+  document.getElementById('readFTitle').textContent = forwardLabel;
   const repeatsFullMerge = primerTrimRepeatsFullMerge(outputs);
   primerTrimOutput.hidden = repeatsFullMerge;
   for (const id of ['strict', 'full', 'primerTrim']) {
@@ -685,8 +732,7 @@ function renderResults(result) {
       : 'Sequence in the original read direction.';
     document.getElementById(`${id}Details`).textContent = details;
     for (const target of [id, `${id}Mixed`]) {
-      const fasta = extractCleanFasta(outputs[OUTPUT_KEYS[target]]);
-      document.getElementById(target).innerHTML = renderConsensusHtml(fasta.fasta);
+      document.getElementById(target).innerHTML = renderConsensusHtml(resultFasta(result, target));
     }
   }
   document.getElementById('fullReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, undefined, alignment, overlapPassed);
@@ -767,21 +813,19 @@ analyzeBtn.addEventListener('click', async () => {
   setStatus('');
   setBusyState(true);
   // Lock throughout asynchronous validation; field errors receive focus after unlock.
-  const fF = document.getElementById('fileF').files[0];
-  const fR = document.getElementById('fileR').files[0];
+  const inputs = activeReadInputs();
   let requestId;
   try {
-    for (const [id, file] of [['fileF', fF], ['fileR', fR]]) {
-      const input = document.getElementById(id);
-      if (!file) continue;
+    for (const input of inputs) {
+      const file = input.files[0];
       if (!AB1_RE.test(file.name)) fieldError(input, 'Reads must be .ab1 chromatogram files.');
       if (file.size > MAX_INPUT_BYTES) fieldError(input, 'Chromatogram files must be no larger than 5 MB.');
       const magic = new TextDecoder().decode(await file.slice(0, 4).arrayBuffer());
       if (magic !== 'ABIF') fieldError(input, 'The file is missing its ABIF chromatogram signature.');
     }
-    const paired = fF && fR;
-    const pF = paired ? await readPrimer('F') : null;
-    const pR = paired ? await readPrimer('R') : null;
+    const [fF, fR] = inputs.map(input => input.files[0]);
+    const pF = fR ? await readPrimer('F') : null;
+    const pR = fR ? await readPrimer('R') : null;
     const settings = {
       mottCutoff: clampNumericInput(mottInput, 0.1),
       minPhred: Math.round(clampNumericInput(qPhredInput, 20)),
@@ -793,8 +837,8 @@ analyzeBtn.addEventListener('click', async () => {
     secPeakInput.value = settings.secondary_peak_threshold;
     saveSettings();
     const request = {
-      files: { ...(fF && { forward: fF }), ...(fR && { reverse: fR }) },
-      filenames: { forward: fF?.name, reverse: fR?.name },
+      files: { forward: fF, ...(fR && { reverse: fR }) },
+      filenames: { forward: fF.name, reverse: fR?.name },
       primers: { forward: pF, reverse: pR },
       settings,
     };
@@ -810,7 +854,7 @@ analyzeBtn.addEventListener('click', async () => {
     loading.style.display = 'none';
     setBusyState(false);
     setResultActions(runState.isFresh());
-    const invalid = uploadSection.querySelector('[aria-invalid="true"]');
+    const invalid = [...uploadSection.querySelectorAll('[aria-invalid="true"]')].find(input => input.getClientRects().length);
     invalid?.focus();
   }
 });
@@ -821,27 +865,32 @@ loadDemoBtn?.addEventListener('click', async () => {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 60000);
   try {
-    const responses = await Promise.all(['fwd_control.ab1', 'rev_control.ab1', 'primer_fwd.fasta', 'primer_rev.fasta'].map(name => fetch(`${BASE}demo/${name}`, { signal: controller.signal })));
+    const paired = !singleReadMode.checked;
+    const names = ['fwd_control.ab1'];
+    if (paired) names.push('rev_control.ab1', 'primer_fwd.fasta', 'primer_rev.fasta');
+    const responses = await Promise.all(names.map(name => fetch(`${BASE}demo/${name}`, { signal: controller.signal })));
     if (responses.some(resp => !resp.ok)) throw new Error('Demo files are unavailable.');
     const payloads = await Promise.all(responses.map(response => response.arrayBuffer()));
     if (payloads.some(buffer => buffer.byteLength > MAX_INPUT_BYTES)) throw new Error('Demo input exceeds the 5 MB limit.');
     // Prepare every payload before changing the current files, primer modes or traces.
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    const pFwd = normalizePrimer(decoder.decode(payloads[2]));
-    const pRev = normalizePrimer(decoder.decode(payloads[3]));
-    parseABIF(payloads[0]);
-    parseABIF(payloads[1]);
-    const fwd = new File([payloads[0]], 'fwd_control.ab1', { type: 'application/octet-stream' });
-    const rev = new File([payloads[1]], 'rev_control.ab1', { type: 'application/octet-stream' });
-    invalidateResults();
-    setInputFile(document.getElementById('fileF'), fwd);
-    setInputFile(document.getElementById('fileR'), rev);
-    setPrimerMode('F', 'text');
-    setPrimerMode('R', 'text');
-    document.getElementById('primerF-text').value = pFwd;
-    document.getElementById('primerR-text').value = pRev;
-    await validateAb1Field('fileF', 'F', false);
-    await validateAb1Field('fileR', 'R', false);
+    const readInputs = activeReadInputs();
+    const files = readInputs.map((_, index) => {
+      parseABIF(payloads[index]);
+      return new File([payloads[index]], names[index], { type: 'application/octet-stream' });
+    });
+    if (paired) {
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      const pFwd = normalizePrimer(decoder.decode(payloads[2]));
+      const pRev = normalizePrimer(decoder.decode(payloads[3]));
+      setPrimerMode('F', 'text');
+      setPrimerMode('R', 'text');
+      document.getElementById('primerF-text').value = pFwd;
+      document.getElementById('primerR-text').value = pRev;
+    }
+    for (const [index, input] of readInputs.entries()) {
+      setInputFile(input, files[index]);
+      await validateAb1Field(input, false);
+    }
     await refreshTraces();
     setStatus('Demo dataset loaded (cane toad tyrosinase control). Press Analyze.');
   } catch (error) {
@@ -894,11 +943,14 @@ for (const [selector, clean, download] of [
   document.querySelectorAll(selector).forEach(btn => btn.addEventListener('click', () => {
     if (!runState.isFresh() || busy) return;
     const id = btn.dataset.target;
-    const report = runState.result.outputs[OUTPUT_KEYS[id]] || '';
-    const content = clean ? extractCleanFasta(report).fasta : report;
+    const result = runState.result;
+    const content = clean ? resultFasta(result, id) : result.outputs[OUTPUT_KEYS[id]];
     if (!content) return;
-    if (download) triggerTextDownload(content, `SangerAnalyst-${getSampleSlug(id)}-${RESULT_LABELS[id]}.${clean ? 'fasta' : 'txt'}`);
-    else flashCopied(btn, content);
+    if (download) {
+      const label = RESULT_LABELS[id];
+      const suffix = result.request.files.reverse ? label : label.replace(/^forward-/, 'single-read-');
+      triggerTextDownload(content, `SangerAnalyst-${getSampleSlug(id)}-${suffix}.${clean ? 'fasta' : 'txt'}`);
+    } else flashCopied(btn, content);
   }));
 }
 

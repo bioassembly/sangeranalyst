@@ -529,10 +529,11 @@ export function extractSecondaryPeaks(report) {
   return results;
 }
 
-export function renderSecondaryPeaksHtml(report, readDirection) {
+export function renderSecondaryPeaksHtml(report, readDirection, readLabel) {
   const sections = Object.entries(extractSecondaryPeaks(report)).filter(([direction]) => !readDirection || direction === readDirection);
+  const label = direction => readLabel || (direction === 'forward' ? 'Forward' : 'Reverse');
   const rows = sections.flatMap(([direction, section]) => section.rows.map(row =>
-    `<tr><th scope="row">${direction === 'forward' ? 'Forward' : 'Reverse'}</th><td>${row.tracePosition}</td><td>${row.position}</td><td>${row.primary}</td><td class="peak-base">${row.secondary}</td><td>${row.percentage}%</td></tr>`));
+    `<tr><th scope="row">${label(direction)}</th><td>${row.tracePosition}</td><td>${row.position}</td><td>${row.primary}</td><td class="peak-base">${row.secondary}</td><td>${row.percentage}%</td></tr>`));
   const positionLabel = readDirection ? 'Read position' : 'Consensus position';
   const table = rows.length ? `<div class="peak-table-wrap" tabindex="0" aria-label="Secondary peak results"><table class="peak-table"><caption>Detected secondary peaks</caption><thead><tr><th scope="col">Read</th><th scope="col">Trace position</th><th scope="col">${positionLabel}</th><th scope="col">Primary base</th><th scope="col">Secondary base</th><th scope="col">Peak ratio</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '';
   const messages = {
@@ -546,7 +547,7 @@ export function renderSecondaryPeaksHtml(report, readDirection) {
     const message = coverage
       ? `screened ${coverage.screened} of ${coverage.total} read bases in this output.${noPeaks}`
       : messages[section.status];
-    return `<p class="small peak-status">${direction === 'forward' ? 'Forward' : 'Reverse'}: ${message}</p>`;
+    return `<p class="small peak-status">${label(direction)}: ${message}</p>`;
   }).join('');
   const note = sections.filter(([, section]) => section.note).map(([, section]) =>
     `<p class="small peak-status">${escapeHtml(section.note)}</p>`).join('');
