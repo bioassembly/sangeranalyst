@@ -113,9 +113,9 @@ Further interface proposals are recorded in the [improvement plan](docs/UI_IMPRO
 
 If you use SangerAnalyst in your work, cite the software using [CITATION.cff](CITATION.cff) or one of the formats below.
 
-**APA**
+**APA 7**
 
-> Bioassembly. (n.d.). *SangerAnalyst* [Computer software]. <https://bioassembly.github.io/sangeranalyst/>
+> Bioassembly. (2026). *SangerAnalyst* (Version 1.3.0) [Computer software]. <https://bioassembly.github.io/sangeranalyst/>
 
 **BibTeX**
 
@@ -123,9 +123,25 @@ If you use SangerAnalyst in your work, cite the software using [CITATION.cff](CI
 @software{bioassembly_sangeranalyst,
   author = {{Bioassembly}},
   title = {{SangerAnalyst}},
+  year = {2026},
+  version = {1.3.0},
   url = {https://bioassembly.github.io/sangeranalyst/}
 }
 ```
+
+---
+
+## Version history
+
+The earlier milestones are based on the commit history. The `v1.3.0` tag identifies the version cited above.
+
+| Version | Frontend revision | Milestone |
+| --- | --- | --- |
+| `0.x` | `3c2f7fb` | Original browser tool before the move to Astro. |
+| `1.0.0` | `b6a9ec9` | Astro frontend and bundled demo loader. |
+| `1.1.0` | `c74f0a1` | Interactive chromatograms, peak inspection, and coverage maps. |
+| `1.2.0` | `61524c3` | Assembly evidence, links to original trace bases, prefilled BLAST, and single-site primer matching. |
+| `1.3.0` | `v1.3.0` | Single-read analysis, individual read FASTAs, and primer binding maps for single reads. |
 
 ---
 

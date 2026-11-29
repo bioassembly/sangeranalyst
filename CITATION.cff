@@ -4,6 +4,15 @@ type: software
 title: SangerAnalyst
 authors:
   - name: Bioassembly
+version: 1.3.0
 repository-code: https://github.com/bioassembly/sangeranalyst
 url: https://bioassembly.github.io/sangeranalyst/
 license: MIT
+preferred-citation:
+  type: software
+  title: SangerAnalyst
+  authors:
+    - name: Bioassembly
+  year: 2026
+  version: 1.3.0
+  url: https://bioassembly.github.io/sangeranalyst/

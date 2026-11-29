@@ -937,13 +937,13 @@ async function flashCopied(btn, text, onCopyError) {
 }
 
 const citationCopyStatus = document.getElementById('citationCopyStatus');
-document.querySelectorAll('[data-copy-citation]').forEach(button => button.addEventListener('click', () => {
-  const citation = document.getElementById(button.dataset.copyCitation).textContent.trim();
+document.getElementById('copyCitationBtn').addEventListener('click', event => {
+  const citation = document.getElementById('citationApa').textContent.trim();
   citationCopyStatus.textContent = '';
-  flashCopied(button, citation, () => {
+  flashCopied(event.currentTarget, citation, () => {
     citationCopyStatus.textContent = 'Select and copy the citation text on this page.';
   });
-}));
+});
 
 function triggerTextDownload(content, filename) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
