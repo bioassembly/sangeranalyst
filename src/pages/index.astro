@@ -146,15 +146,35 @@ const readTabs = [
           <p id="traceReviewLabel" role="status"></p>
           <button id="returnToResult" class="trace-btn" type="button">Back to result ↓</button>
         </div>
+        <details id="manualTrimming" class="manual-controls trace-trim-controls" hidden>
+          <summary>Manual trimming</summary>
+          <p class="small">Drag across a trace to select the bases to keep. Use the scroll bar to pan.</p>
+          <button id="resetTrimmingRegions" type="button" class="trace-btn" disabled>Reset Trimming Regions</button>
+          <details id="trimBaseNumbers">
+            <summary>Enter base numbers</summary>
+            <p class="small">Use the original .ab1 base numbers shown on the trace. Leave both fields blank to use Mott trimming.</p>
+            {['F', 'R'].map(key => (
+              <fieldset class="manual-trim-row" data-trim-read={key} hidden>
+                <legend>{key === 'F' ? 'Forward read' : 'Reverse read'}</legend>
+                <div class="manual-fields">
+                  <label>First base <input id={`trimStart${key}`} type="number" step="1" min="1" /></label>
+                  <label>Last base <input id={`trimEnd${key}`} type="number" step="1" min="1" /></label>
+                </div>
+              </fieldset>
+            ))}
+          </details>
+        </details>
         <div class="trace-body">
           <div class="trace-stack">
             <div class="trace-row">
               <div class="trace-label" id="traceLabelF">Forward</div>
               <div class="trace-wrap"><canvas id="traceCanvasF" height="190"></canvas></div>
+              <p id="trimStatusF" class="small trace-trim-status" role="status" hidden></p>
             </div>
             <div class="trace-row">
               <div class="trace-label" id="traceLabelR">Reverse</div>
               <div class="trace-wrap"><canvas id="traceCanvasR" height="190"></canvas></div>
+              <p id="trimStatusR" class="small trace-trim-status" role="status" hidden></p>
             </div>
             <div class="trace-scroll" id="traceScrollBar" aria-label="Trace position">
               <div class="trace-scroll-spacer"></div>
@@ -196,24 +216,9 @@ const readTabs = [
             <li>Base colors: <span class="trace-base-legend"><span style="color:#16a34a">A</span> <span style="color:#2563eb">C</span> <span style="color:#111827">G</span> <span style="color:#dc2626">T</span></span></li>
             <li><span class="trace-peak-symbol">◆</span> Secondary peak</li>
             <li><span class="trace-trim-swatch" aria-hidden="true"></span> Shading marks bases outside the analysis range</li>
-            <li>Scroll to zoom, drag to pan.</li>
+            <li id="traceNavigationHint">Scroll to zoom, drag to pan.</li>
           </ul>
         </div>
-        <details id="manualTrimming" class="manual-controls" hidden>
-          <summary>Manual trimming</summary>
-          <p class="small">The trace rulers show original .ab1 base numbers while this panel is open. Enter the first and last bases to keep, or leave both blank for Mott trimming.</p>
-          {['F', 'R'].map(key => (
-            <fieldset class="manual-trim-row" data-trim-read={key} hidden>
-              <legend>{key === 'F' ? 'Forward read' : 'Reverse read'}</legend>
-              <div class="manual-fields">
-                <label>First base <input id={`trimStart${key}`} type="number" step="1" min="1" /></label>
-                <label>Last base <input id={`trimEnd${key}`} type="number" step="1" min="1" /></label>
-                <button type="button" class="trace-btn" data-reset-trim>Use Mott</button>
-              </div>
-              <p class="small" role="status" data-trim-status></p>
-            </fieldset>
-          ))}
-        </details>
       </div>
 
       <div class="result-section" id="results" style="display:none">
