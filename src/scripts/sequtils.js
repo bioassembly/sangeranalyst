@@ -2,6 +2,12 @@
 // SangerAnalyst. Kept DOM-free so Node's built-in test runner can verify them.
 
 const IUPAC_AMB_RE = /([RYKMSWBDHV])/g;
+export const baseCodes = [
+  ['R', 'A / G'], ['Y', 'C / T'], ['S', 'G / C'], ['W', 'A / T'],
+  ['K', 'G / T'], ['M', 'A / C'], ['B', 'C / G / T'],
+  ['D', 'A / G / T'], ['H', 'A / C / T'], ['V', 'A / C / G'], ['N', 'Any base'],
+];
+
 export function wrapFastaSeq(seq, width = 60) {
   const clean = String(seq || '').replace(/\s+/g, '').toUpperCase();
   if (!clean) return '';

@@ -400,7 +400,7 @@ function createReadRenderer(canvas) {
     const baseline = h - padBottom;
     const spacing = 1 / view.colsPerPx;
 
-    // 2. Live Mott quality-trim curtains (5' and 3' trimmed tails)
+    // 2. Shade the bases outside the active analysis window.
     const trimWin = read.trimWindow;
     if (trimWin && read.bases.length > 0) {
       const [tStart, tEnd] = trimWin;
@@ -444,23 +444,28 @@ function createReadRenderer(canvas) {
 
     // 3. Position ruler (1-based: pos 1 sits at col 0, pos 10 at col 9, ...)
     const steps = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
-    const step = steps.find(s => s * spacing >= 60) || 2000;
+    const step = view.originalPositions && spacing >= 32 ? 1 : steps.find(s => s * spacing >= 60) || 2000;
     ctx.font = '9px monospace';
     ctx.textAlign = 'center';
     const maxVisPos = Math.ceil(view.col + w * view.colsPerPx) + 1;
-    const drawTick = (pos1) => {
-      const col = pos1 - 1;
+    const drawTick = (pos1, col = pos1 - 1) => {
       const px = (col - view.col) / view.colsPerPx;
+      if (px < 0 || px > w) return;
       const halfLabel = ctx.measureText(String(pos1)).width / 2;
       if (px < halfLabel || px > w - halfLabel) return;
       ctx.fillStyle = '#4b5563';
       ctx.fillRect(px - 0.5, 0, 1, 4);
       ctx.fillText(String(pos1), px, 11);
     };
-    if ((step - 1) * spacing >= 28) drawTick(1);
-    const firstMult = Math.max(step, Math.ceil((view.col + 1) / step) * step);
-    for (let pos1 = firstMult; pos1 <= maxVisPos; pos1 += step) {
-      drawTick(pos1);
+    if (view.originalPositions) {
+      const length = read.bases.length;
+      const originalColumn = pos => colOf[read.rawOrderReversed ? length - pos : pos - 1];
+      if (step > 1 && (step - 1) * spacing >= 28) drawTick(1, originalColumn(1));
+      for (let pos = step; pos <= length; pos += step) drawTick(pos, originalColumn(pos));
+    } else {
+      if ((step - 1) * spacing >= 28) drawTick(1);
+      const firstMult = Math.max(step, Math.ceil((view.col + 1) / step) * step);
+      for (let pos1 = firstMult; pos1 <= maxVisPos; pos1 += step) drawTick(pos1);
     }
 
     // 4. Quality strip: colored bar per base, Q number when zoomed in, plus
@@ -561,7 +566,7 @@ function createReadRenderer(canvas) {
       }
     }
 
-    // 6. Base labels, colored by base (slightly muted in Mott-trimmed tails)
+    // 6. Base labels, muted outside the retained read window
     if (spacing >= 9) {
       ctx.font = '700 11px monospace';
       ctx.textAlign = 'center';
@@ -642,6 +647,7 @@ export function attachTraceViewer({
   let reads = { F: null, R: null };
   let revComplemented = false;
   let mottCutoff = 0.1;
+  let trimWindows = {};
   let secPeakThreshold = 33;
   let totalCols = 0;
   let view = { col: 0, colsPerPx: 1 };
@@ -762,7 +768,7 @@ export function attachTraceViewer({
       if (!raw) continue;
       const length = raw.bases.length;
       const reversed = key === 'R' && revComplemented;
-      const rawWindow = raw.qual ? computeMottTrimWindow(raw.qual, mottCutoff) : [0, length];
+      const rawWindow = trimWindows[key] ?? (raw.qual ? computeMottTrimWindow(raw.qual, mottCutoff) : [0, length]);
       const [start, end] = rawWindow;
       const display = reads[key];
       display.trimWindow = reversed ? [length - end, length - start] : rawWindow;
@@ -791,7 +797,8 @@ export function attachTraceViewer({
     draw();
   }
 
-  function setData(fwdInput, revInput, nameF, nameR) {
+  function setData(fwdInput, revInput, nameF, nameR, windows = {}) {
+    trimWindows = windows;
     peakCandidates = { F: [], R: [] };
     focusOffsets = { F: 0, R: 0 };
     rawReads = { F: cloneRawRead(fwdInput), R: cloneRawRead(revInput) };
@@ -833,6 +840,7 @@ export function attachTraceViewer({
           }
           rev.channels = swapped;
           rev.bases = rcBases;
+          rev.rawOrderReversed = true;
           rev.ploc = [...rev.ploc].reverse();
           if (rev.qual) rev.qual = [...rev.qual].reverse();
           totalCols = alnRc.totalCols;
@@ -997,6 +1005,15 @@ export function attachTraceViewer({
     },
     focusPositions,
     clearFocus,
+    showOriginalPositions(enabled) {
+      view.originalPositions = enabled;
+      draw();
+    },
+    setTrimWindows(windows) {
+      trimWindows = windows;
+      recomputeAnnotations();
+      draw();
+    },
     setMottCutoff(val) {
       const num = parseFloat(val);
       if (!Number.isFinite(num) || num <= 0 || num === mottCutoff) return;
