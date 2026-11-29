@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
+import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
 import { extractCleanFasta, renderReportHtml } from '../src/scripts/sequtils.js';
 
 const alignment = [
@@ -43,6 +43,10 @@ test('uncalled consensus bases map to original reads across overhangs, gaps and 
   ]);
   const primer = assemblyOutputView(model, 'primer_trim');
   assert.deepEqual(locations(primer), [[1, 5, null], [2, 6, 7], [3, null, 6]]);
+  assert.deepEqual(assemblyTraceSite(model, 'primer_trim', 4), {
+    position: 4, forwardPosition: 7, reversePosition: 5, reverseComplemented: false,
+    forwardBase: 'G', reverseBase: 'G',
+  });
   const markup = renderConsensusHtml(outputs.primer_trim, primer.conflicts.rows, primer.uncalled);
   assert.equal((markup.match(/class="uncalled-base"/g) || []).length, 3);
   assert.equal(markup.replace(/<[^>]*>/g, '').replaceAll('&gt;', '>'), outputs.primer_trim);

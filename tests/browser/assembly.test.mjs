@@ -417,7 +417,7 @@ test('upload errors keep the backend file-specific explanation', () => withPage(
   assert.equal(await page.getByRole('button', { name: 'Analyze', exact: true }).isEnabled(), true);
 }));
 
-test('single-read mode keeps both original FASTAs and their primer-trimmed copies', () => withPage(async page => {
+test('single-read FASTA shows trace links and hides redundant ambiguity codes after trimming', () => withPage(async page => {
   const primary = '>Single_Read\nACGTANGTACGTACGTACGT\n';
   const mixed = '>Single_Read_IUPAC\nRCGHANGTACGTACGTACGT\n';
   const report = primary.replace('>Single_Read', '>Forward_Read') + '\n# ==== Significant secondary peaks in Forward Chromatogram:\n# 4  1  A  G  60\n';
@@ -479,6 +479,15 @@ test('single-read mode keeps both original FASTAs and their primer-trimmed copie
   assert.match(await page.locator('#readFDetails').textContent(), /Original read bases 4–23 of 25/);
   assert.equal(await page.locator('#readF').textContent(), primary);
   assert.equal(await page.locator('#readFMixed').textContent(), mixed);
+  await page.getByRole('heading', { name: 'With ambiguity codes', exact: true }).waitFor();
+  assert.match(await page.locator('#readFMixedLegend').textContent(), /R A \/ G/);
+  assert.match(await page.locator('#readFLegend').textContent(), /N Unresolved base/);
+  await page.locator('#readFMixed').getByRole('button', { name: 'View R at FASTA base 1' }).click();
+  assert.match(await page.locator('#traceReviewLabel').textContent(), /FASTA base 1 \(R\).*\nOriginal .ab1 base 4/);
+  await page.getByRole('button', { name: 'Back to result ↓' }).click();
+  await page.locator('#readF').getByRole('button', { name: 'View N at FASTA base 6' }).click();
+  assert.match(await page.locator('#traceReviewLabel').textContent(), /Original .ab1 base 9/);
+  await page.getByRole('button', { name: 'Back to result ↓' }).click();
   const primaryDownload = page.locator('.download-fasta-btn[data-target="readF"]');
   const mixedDownload = page.locator('.download-fasta-btn[data-target="readFMixed"]');
   assert.deepEqual(await download(page, primaryDownload), { name: 'SangerAnalyst-rev_control-single-read-primary.fasta', text: primary });
@@ -501,7 +510,7 @@ test('single-read mode keeps both original FASTAs and their primer-trimmed copie
   assert.equal(await aligned.locator('.aln-gap').count(), 4);
   assert.match(await page.locator('#sharedPeaks').textContent(), /no significant secondary peaks/);
   assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="readTrim"]'))).text, trimmed);
-  assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="readTrimMixed"]'))).text, trimmedMixed);
+  assert.equal(await page.locator('.download-fasta-btn[data-target="readTrimMixed"]').isVisible(), false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 
   await mode.uncheck();
@@ -515,6 +524,76 @@ test('single-read mode keeps both original FASTAs and their primer-trimmed copie
   assert.equal(await primaryDownload.isDisabled(), true);
   assert.equal(await mixedDownload.isDisabled(), true);
 }, { width: 390, height: 844 }));
+
+test('manual consensus edits follow FASTA exports, BLAST, and the selected result', () => withPage(async page => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async text => { window.copiedFasta = text; } },
+  }));
+  await assemble(page);
+  await page.locator('#consensusEditor summary').click();
+  await page.getByLabel('FASTA position').fill('1');
+  await page.getByLabel('Use base').selectOption('T');
+  await page.getByRole('button', { name: 'Apply base', exact: true }).click();
+  const edited = `>demo_consensus_edited\nT${sequence.slice(1)}\n`;
+  assert.equal(await page.locator('#strict').textContent(), edited);
+  assert.equal(await page.locator('#strict .manual-base').textContent(), 'T');
+  await page.getByRole('button', { name: 'Copy FASTA', exact: true }).click();
+  await page.waitForFunction(text => window.copiedFasta === text, edited);
+  assert.equal((await download(page, page.getByRole('button', { name: 'Download .fasta', exact: true }))).text, edited);
+  const analysis = await download(page, page.getByRole('button', { name: 'Download Report (.txt)', exact: true }));
+  assert.match(analysis.text, /Manual FASTA edits.*\n# 1\tA\tT/);
+  const blast = await openBlastQuery(page, page.getByRole('button', { name: 'NCBI BLASTn' }));
+  assert.equal(blast.get('QUERY').replaceAll('\r\n', '\n'), edited);
+  await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
+  assert.equal(await page.locator('#full').textContent(), `>demo_full\n${sequence}\n`);
+  await page.getByRole('tab', { name: 'High confidence', exact: true }).click();
+  await page.locator('#consensusEditor summary').click();
+  await page.getByRole('button', { name: 'Restore base', exact: true }).click();
+  assert.equal(await page.locator('#strict').textContent(), `>demo_consensus\n${sequence}\n`);
+}, { width: 390, height: 844 }));
+
+test('local Flask: a manual single-read range updates FASTAs and trace links', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
+  await page.goto(`${origin}/sangeranalyst/`);
+  await page.getByRole('switch', { name: 'Single chromatogram' }).check();
+  const trace = fileURLToPath(new URL('../../../sangeranalyst-api/tests/fixtures/single_read.ab1', import.meta.url));
+  await page.getByLabel('Chromatogram (.ab1)', { exact: true }).setInputFiles(trace);
+  await page.locator('#manualTrimming summary').click();
+  await page.getByRole('spinbutton', { name: 'First base', exact: true }).fill('7');
+  const last = page.getByRole('spinbutton', { name: 'Last base', exact: true });
+  await last.fill('12');
+  assert.match(await page.locator('[data-trim-read="F"] [data-trim-status]').textContent(), /Keeping bases 7–12 of 25/);
+  const analyze = page.getByRole('button', { name: 'Analyze', exact: true });
+  await analyze.click();
+  await status(page, 'Analysis complete.');
+  assert.match(await page.locator('#readFDetails').textContent(), /Original read bases 7–12 of 25/);
+  assert.match(await page.locator('#manualRangeNotice').textContent(), /Manual trimming kept read bases 7–12/);
+  assert.equal(await page.locator('#readF').textContent(), '>Single_Read\nTANGTA\n');
+  assert.equal(await page.locator('#readFMixed').textContent(), '>Single_Read_IUPAC\nHANGTA\n');
+  await page.getByRole('button', { name: 'View H at FASTA base 1' }).click();
+  assert.match(await page.locator('#traceReviewLabel').textContent(), /Original .ab1 base 7/);
+  await last.fill('26');
+  assert.equal(await page.locator('.download-fasta-btn[data-target="readF"]').isDisabled(), true);
+  await analyze.click();
+  await status(page, 'Enter a read range using bases 1 to 25');
+  await page.getByRole('button', { name: 'Use Mott', exact: true }).click();
+  await analyze.click();
+  await status(page, 'Analysis complete.');
+  assert.equal(await page.locator('#readF').textContent(), '>Single_Read\nACGTANGTACGTACGTACGT\n');
+}, { width: 390, height: 844 }));
+
+test('manual ranges require confirmation from the analysis API', () => withPage(async page => {
+  await page.route(api, route => {
+    assert.match(route.request().postData(), /name="trimF"\r\n\r\n2:399\r\n/);
+    return route.fulfill({ json: fixture, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await demo(page);
+  await page.locator('#manualTrimming summary').click();
+  await page.locator('#trimStartF').fill('2');
+  await page.locator('#trimEndF').fill('399');
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await status(page, 'The server did not apply the manual read range');
+  assert.equal(await page.locator('#results').isVisible(), false);
+}));
 
 test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {
   await page.addInitScript(() => {
@@ -587,7 +666,7 @@ test('local Flask smoke: bundled chromatograms assemble and export', { skip: !pr
   for (const [direction, key] of [['Forward', 'readF'], ['Reverse', 'readR']]) {
     await page.getByRole('tab', { name: `${direction} read`, exact: true }).click();
     const panel = page.getByRole('tabpanel', { name: `${direction} read`, exact: true });
-    assert.equal(await panel.getByRole('button', { name: 'Download .fasta', exact: true }).count(), 2);
+    assert.equal(await panel.getByRole('button', { name: 'Download .fasta', exact: true }).count(), 1);
     assert.match(await panel.locator(`#${key}`).textContent(), new RegExp(`^>${direction}_Read\\n[ACGTN]`));
     assert.match(await panel.locator(`#${key}Mixed`).textContent(), new RegExp(`^>${direction}_Read_IUPAC\\n[ACGTN]`));
   }
@@ -686,6 +765,14 @@ test('local Flask: each N in the Full Merge FASTA opens the original read positi
   }
   const fasta = await download(page, page.locator('.download-fasta-btn[data-target="full"]'));
   assert.match(fasta.text, /^>Consensus\nTCCTGGAGGAANNNATAGTGAAGCC/);
+  await page.locator('#consensusEditor summary').click();
+  await page.getByLabel('FASTA position').fill('12');
+  await page.getByLabel('Use base').selectOption('A');
+  await page.getByRole('button', { name: 'Apply base', exact: true }).click();
+  await page.getByRole('button', { name: 'Review edited base 12', exact: true }).click();
+  assert.match(await page.locator('#traceReviewLabel').textContent(), /consensus base 12 \(A\)\nReverse .ab1: base 386/);
+  await page.getByRole('button', { name: 'Back to result' }).click();
+  await page.getByRole('button', { name: 'Restore base', exact: true }).click();
   await page.locator('#qPhred').fill('21');
   assert.equal(await uncalled.first().isDisabled(), true);
 }));

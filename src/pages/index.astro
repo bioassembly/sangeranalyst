@@ -1,14 +1,10 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { version } from '../../package.json';
+import { baseCodes } from '../scripts/sequtils.js';
 
 const b = import.meta.env.BASE_URL.replace(/\/$/, '');
 const citationUrl = 'https://bioassembly.github.io/sangeranalyst/';
-const baseCodes = [
-  ['R', 'A / G'], ['Y', 'C / T'], ['S', 'G / C'], ['W', 'A / T'],
-  ['K', 'G / T'], ['M', 'A / C'], ['B', 'C / G / T'],
-  ['D', 'A / G / T'], ['H', 'A / C / T'], ['V', 'A / C / G'], ['N', 'Any base'],
-];
 const readTabs = [
   { id: 'readF', label: 'Forward read' },
   { id: 'readR', label: 'Reverse read' },
@@ -199,17 +195,52 @@ const readTabs = [
           <ul class="trace-legend" aria-label="Chromatogram legend">
             <li>Base colors: <span class="trace-base-legend"><span style="color:#16a34a">A</span> <span style="color:#2563eb">C</span> <span style="color:#111827">G</span> <span style="color:#dc2626">T</span></span></li>
             <li><span class="trace-peak-symbol">◆</span> Secondary peak</li>
-            <li><span class="trace-trim-swatch" aria-hidden="true"></span> Shading marks bases removed by Mott trimming</li>
+            <li><span class="trace-trim-swatch" aria-hidden="true"></span> Shading marks bases outside the analysis range</li>
             <li>Scroll to zoom, drag to pan.</li>
           </ul>
         </div>
+        <details id="manualTrimming" class="manual-controls" hidden>
+          <summary>Manual trimming</summary>
+          <p class="small">The trace rulers show original .ab1 base numbers while this panel is open. Enter the first and last bases to keep, or leave both blank for Mott trimming.</p>
+          {['F', 'R'].map(key => (
+            <fieldset class="manual-trim-row" data-trim-read={key} hidden>
+              <legend>{key === 'F' ? 'Forward read' : 'Reverse read'}</legend>
+              <div class="manual-fields">
+                <label>First base <input id={`trimStart${key}`} type="number" step="1" min="1" /></label>
+                <label>Last base <input id={`trimEnd${key}`} type="number" step="1" min="1" /></label>
+                <button type="button" class="trace-btn" data-reset-trim>Use Mott</button>
+              </div>
+              <p class="small" role="status" data-trim-status></p>
+            </fieldset>
+          ))}
+        </details>
       </div>
 
       <div class="result-section" id="results" style="display:none">
         <h3 class="results-heading">Analysis results</h3>
         <p class="result-tabs-hint">Secondary-peak results below follow the selected tab.</p>
+        <p id="manualRangeNotice" class="result-hint" hidden></p>
         <p id="staleResultNotice" role="status" hidden>Inputs changed. Run Analyze again to update these results before exporting or inspecting traces.</p>
         <div id="server-warn" class="server-warn" role="alert" hidden></div>
+        <details id="consensusEditor" class="manual-controls consensus-editor" hidden>
+          <summary>Edit consensus bases</summary>
+          <form id="editConsensusForm">
+            <div class="manual-fields">
+              <label>FASTA position <input id="editBasePosition" type="number" min="1" step="1" required /></label>
+              <label>Use base
+                <select id="editBaseValue">
+                  {['A', 'C', 'G', 'T'].map(base => <option value={base}>{base}</option>)}
+                  {baseCodes.map(([code, bases]) => <option value={code}>{code} ({bases})</option>)}
+                </select>
+              </label>
+              <button type="submit" class="result-btn result-btn-primary" id="applyBaseEdit">Apply base</button>
+              <button type="button" class="result-btn" id="restoreBase">Restore base</button>
+              <button type="button" class="result-btn" id="viewEditTraces">View chromatograms ↑</button>
+            </div>
+            <p class="small" id="editBaseEvidence" role="status"></p>
+            <p class="small">Edits apply to this FASTA. The alignment and peak report describe the original analysis. Analyzing again starts with automatic calls.</p>
+          </form>
+        </details>
         <div class="result-tabs" role="tablist" aria-label="Analysis outputs">
           <button id="strictTab" class="result-tab" role="tab" aria-selected="true" aria-controls="strictPanel" data-output="strict" type="button">High confidence</button>
           <button id="fullTab" class="result-tab" role="tab" aria-selected="false" aria-controls="fullPanel" data-output="full" tabindex="-1" type="button">Full merge</button>
@@ -394,9 +425,9 @@ const readTabs = [
             <p id={`${id}Details`} class="result-hint"></p>
             {[
               { target: id, title: 'Primary calls' },
-              { target: `${id}Mixed`, title: 'Mixed bases (IUPAC)' },
+              { target: `${id}Mixed`, title: 'With ambiguity codes' },
             ].map(({ target, title }) => (
-              <section class="read-fasta" aria-labelledby={`${target}Heading`}>
+              <section class="read-fasta" aria-labelledby={`${target}Heading`} hidden={target !== id}>
                 <div class="sequence-toolbar">
                   <h5 id={`${target}Heading`} class="alignment-title">{title}</h5>
                   <div class="result-controls">
@@ -405,6 +436,7 @@ const readTabs = [
                   </div>
                 </div>
                 <pre id={target} class="sequence-output" aria-labelledby={`${target}Heading`} tabindex="0"></pre>
+                <ul class="fasta-legend small" id={`${target}Legend`} aria-label="Base highlight legend" hidden></ul>
               </section>
             ))}
             {id === 'readTrim' && (
@@ -482,7 +514,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>The Mixed bases FASTA uses IUPAC codes for peaks that meet the threshold at a passing base call. In a paired consensus, a secondary peak can support a mixed call when the reads disagree. Review the trace when interpreting these signals.</p>
+            <p>The FASTA with ambiguity codes appears when a secondary peak adds a possible base at a passing call. Click a highlighted base to check the trace. In a paired consensus, a secondary peak can support an ambiguity code when the reads disagree.</p>
           </div>
         </details>
         <details class="faq-item">

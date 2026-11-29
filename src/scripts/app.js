@@ -7,12 +7,14 @@ const BACKEND_URL = ['localhost', '127.0.0.1'].includes(window.location.hostname
 
 import { attachTraceViewer, parseABIF } from './traceviewer.js';
 import {
+  baseCodes,
+  wrapFastaSeq,
   extractCleanFasta,
   classifyAb1Pair,
   normalizePrimer,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
-import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
+import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
 
 const runState = createRunState();
 let busy = false;
@@ -243,7 +245,68 @@ secPeakInput.addEventListener('input', () => {
 });
 
 const traceFiles = new Map();
+const trimDrafts = new WeakMap();
+const manualTrimming = document.getElementById('manualTrimming');
+const trimRows = [...manualTrimming.querySelectorAll('[data-trim-read]')];
+let trimReads = {};
 let traceRefreshGen = 0;
+manualTrimming.addEventListener('toggle', () => traceViewer.showOriginalPositions(manualTrimming.open));
+
+function validManualRange(draft) {
+  const { first, last, length } = draft;
+  return Number.isSafeInteger(first) && Number.isSafeInteger(last) && first >= 1 && first <= last && last <= length;
+}
+
+function refreshTrimControls(resetInputs = false) {
+  const windows = {};
+  manualTrimming.hidden = !Object.keys(trimReads).length;
+  for (const row of trimRows) {
+    const key = row.dataset.trimRead;
+    const read = trimReads[key];
+    row.hidden = !read;
+    if (!read) continue;
+    const draft = trimDrafts.get(read.file);
+    if (resetInputs) {
+      const [first, last] = row.querySelectorAll('input');
+      first.value = draft?.first || '';
+      last.value = draft?.last || '';
+      first.max = last.max = read.length;
+      first.removeAttribute('aria-invalid');
+      setInlineError(first.id, null);
+      row.querySelector('legend').textContent = singleReadMode.checked ? 'Chromatogram read' : key === 'F' ? 'Forward read' : 'Reverse read';
+    }
+    const status = row.querySelector('[data-trim-status]');
+    if (draft && validManualRange(draft)) {
+      windows[key] = [draft.first - 1, draft.last];
+      status.textContent = `Keeping bases ${draft.first}–${draft.last} of ${read.length}.`;
+    } else {
+      status.textContent = draft ? `Enter both bases in order, from 1 to ${read.length}.` : `Mott trimming is active for this ${read.length}-base read.`;
+    }
+  }
+  const count = Object.keys(windows).length;
+  manualTrimming.querySelector('summary').textContent = count ? `Manual trimming (${count} ${count === 1 ? 'read' : 'reads'})` : 'Manual trimming';
+  return windows;
+}
+
+for (const row of trimRows) {
+  const [first, last] = row.querySelectorAll('input');
+  function update() {
+    const read = trimReads[row.dataset.trimRead];
+    if (busy || !read) return;
+    first.removeAttribute('aria-invalid');
+    setInlineError(first.id, null);
+    if (first.value || last.value || first.validity.badInput || last.validity.badInput) {
+      trimDrafts.set(read.file, { first: first.valueAsNumber, last: last.valueAsNumber, length: read.length });
+    } else trimDrafts.delete(read.file);
+    invalidateResults();
+    traceViewer.setTrimWindows(refreshTrimControls());
+  }
+  row.addEventListener('input', update);
+  row.querySelector('[data-reset-trim]').addEventListener('click', () => {
+    first.value = last.value = '';
+    update();
+  });
+}
 
 function setInlineError(inputId, msg) {
   let el = document.getElementById(inputId + 'Err');
@@ -266,6 +329,8 @@ async function refreshTraces() {
   const [first, second] = activeReadInputs();
   const f = traceFiles.get(first), r = traceFiles.get(second);
   if (!f && !r) {
+    trimReads = {};
+    refreshTrimControls(true);
     traceViewer.clear();
     traceSection.style.display = 'none';
     return;
@@ -290,7 +355,11 @@ async function refreshTraces() {
   traceSection.style.display = 'block';
   tracePeakSelect.value = '';
   document.getElementById('tracePeakStatus').hidden = false;
-  const overlapStats = traceViewer.setData(fwd, rev, f?.name ?? '', r?.name ?? '');
+  trimReads = {};
+  if (fwd?.bases.length) trimReads.F = { file: f, length: fwd.bases.length };
+  if (rev?.bases.length) trimReads.R = { file: r, length: rev.bases.length };
+  const windows = refreshTrimControls(true);
+  const overlapStats = traceViewer.setData(fwd, rev, f?.name ?? '', r?.name ?? '', windows);
 
   document.getElementById('traceLabelF').textContent = firstLabel;
   const labelR = document.getElementById('traceLabelR');
@@ -462,19 +531,127 @@ const OUTPUT_KEYS = {
   readTrim: 'read_primer_trim', readTrimMixed: 'read_primer_trim_iupac',
 };
 const READ_DIRECTIONS = { readF: 'forward', readR: 'reverse', readTrim: 'forward' };
+function readFastaWindow(result, id) {
+  const window = result.readWindows[id === 'readTrim' ? 'primerTrim' : READ_DIRECTIONS[id]];
+  if (!Array.isArray(window) || window.length !== 3 || !window.every(Number.isSafeInteger)) return null;
+  const [start, end, length] = window;
+  return start >= 0 && start < end && end <= length ? window : null;
+}
 const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
 const resultTraceViews = new Map();
 const primerBindingResults = document.getElementById('primerBindingResults');
 const primerTrimOutput = document.getElementById('primerTrimOutput');
 const sharedPeakSection = document.getElementById('sharedPeakSection');
 let traceReturnTarget = null;
+const manualEdits = new Map();
+const consensusEditor = document.getElementById('consensusEditor');
+const editForm = document.getElementById('editConsensusForm');
+const editPosition = document.getElementById('editBasePosition');
+const editValue = document.getElementById('editBaseValue');
+const restoreBase = document.getElementById('restoreBase');
+const viewEditTraces = document.getElementById('viewEditTraces');
+const validBases = new Set(['A', 'C', 'G', 'T', ...baseCodes.map(([base]) => base)]);
+let editorOutput = null;
 
 function resultFasta(result, id) {
-  const { fasta } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
+  const { fasta, header, seq } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
+  const edits = manualEdits.get(id);
+  if (edits?.size && seq) {
+    const bases = [...seq];
+    for (const [position, base] of edits) bases[position - 1] = base;
+    return `>${header}_edited\n${wrapFastaSeq(bases.join(''))}\n`;
+  }
   if (result.request.files.reverse) return fasta;
-  const header = { readF: 'Single_Read', readFMixed: 'Single_Read_IUPAC' }[id];
-  return header ? fasta.replace(/^>[^\n]+/, `>${header}`) : fasta;
+  const singleHeader = { readF: 'Single_Read', readFMixed: 'Single_Read_IUPAC' }[id];
+  return singleHeader ? fasta.replace(/^>[^\n]+/, `>${singleHeader}`) : fasta;
 }
+
+function resultReport(result, id) {
+  const report = result.outputs[OUTPUT_KEYS[id]];
+  const edits = manualEdits.get(id);
+  if (!edits?.size) return report;
+  const { seq } = extractCleanFasta(report);
+  const changes = [...edits].sort(([left], [right]) => left - right).map(([position, base]) =>
+    `# ${position}\t${seq[position - 1]}\t${base}`);
+  return `${report.trimEnd()}\n\n# Manual FASTA edits (position, automatic base, exported base)\n${changes.join('\n')}\n`;
+}
+
+function editContext() {
+  const result = runState.result;
+  if (!editorOutput || !result) return null;
+  const { seq } = extractCleanFasta(result.outputs[OUTPUT_KEYS[editorOutput]]);
+  const position = editPosition.valueAsNumber;
+  editPosition.max = seq.length;
+  if (!Number.isSafeInteger(position) || position < 1 || position > seq.length) return null;
+  const site = assemblyTraceSite(result.alignment, OUTPUT_KEYS[editorOutput], position)
+    ?? resultTraceViews.get(editorOutput)?.rows.find(row => row.position === position);
+  return { position, automatic: seq[position - 1], site };
+}
+
+function updateBaseEditor() {
+  const context = editContext();
+  const edits = manualEdits.get(editorOutput);
+  const active = Boolean(editorOutput && !busy && runState.isFresh());
+  const edited = edits?.get(context?.position);
+  editPosition.disabled = !active;
+  editValue.disabled = !active || !context;
+  document.getElementById('applyBaseEdit').disabled = !active || !context;
+  restoreBase.disabled = !active || !edited;
+  viewEditTraces.disabled = !active || !(context?.site?.forwardPosition || context?.site?.reversePosition);
+  consensusEditor.querySelector('summary').textContent = edits?.size ? `Edit consensus bases (${edits.size} changed)` : 'Edit consensus bases';
+  const evidence = document.getElementById('editBaseEvidence');
+  if (!context) {
+    evidence.textContent = active ? 'Enter a position in this FASTA.' : '';
+    return;
+  }
+  const { automatic, site } = context;
+  editValue.value = edited ?? automatic;
+  const call = base => base === '-' ? 'gap' : base;
+  const calls = site ? ` Aligned calls are ${call(site.forwardBase)} (forward) and ${call(site.reverseBase)} (reverse).` : '';
+  evidence.textContent = `Automatic base ${automatic}.${calls}${edited ? ` Exported base ${edited}.` : ''}`;
+}
+
+function showBaseEditor(id) {
+  const result = runState.result;
+  const sequence = document.getElementById(id);
+  const available = !READ_DIRECTIONS[id] && result && extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]).seq
+    && (id !== 'primerTrim' || !primerTrimOutput.hidden);
+  const next = available ? id : null;
+  if (next && editorOutput === next) return;
+  if (editorOutput !== next) {
+    editorOutput = next;
+    consensusEditor.open = false;
+    editPosition.value = '1';
+  }
+  consensusEditor.hidden = !next;
+  if (next && sequence.nextElementSibling !== consensusEditor) sequence.after(consensusEditor);
+  updateBaseEditor();
+}
+
+function saveBaseEdit(base) {
+  if (busy || !runState.isFresh() || !validBases.has(base)) return;
+  const context = editContext();
+  if (!context) return;
+  const edits = manualEdits.get(editorOutput) ?? new Map();
+  if (base === context.automatic) edits.delete(context.position);
+  else edits.set(context.position, base);
+  manualEdits.set(editorOutput, edits);
+  renderConsensusFasta(editorOutput, runState.result);
+  renderConflictControls(editorOutput);
+  updateBaseEditor();
+}
+
+editPosition.addEventListener('input', updateBaseEditor);
+editForm.addEventListener('submit', event => {
+  event.preventDefault();
+  saveBaseEdit(editValue.value);
+});
+restoreBase.addEventListener('click', () => saveBaseEdit(editContext()?.automatic));
+viewEditTraces.addEventListener('click', () => {
+  if (busy || !runState.isFresh()) return;
+  const context = editContext();
+  if (context?.site) inspectResultBase(editorOutput, { ...context.site, base: editValue.value }, viewEditTraces);
+});
 
 function selectResultTab(id, focus = false) {
   const chosen = resultTabs.find(tab => tab.dataset.output === id && !tab.hidden);
@@ -485,6 +662,7 @@ function selectResultTab(id, focus = false) {
     tab.tabIndex = selected ? 0 : -1;
     document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
   }
+  showBaseEditor(id);
   sharedPeakSection.hidden = id === 'primerTrim' && primerTrimOutput.hidden;
   if (runState.result && !sharedPeakSection.hidden) {
     const direction = READ_DIRECTIONS[id];
@@ -539,9 +717,10 @@ function setResultActions(enabled) {
     const hasSequence = extractCleanFasta(report).seq.length > 0;
     button.disabled = !enabled || (id ? (button.classList.contains('copy-btn') || button.classList.contains('download-btn') ? !report : !hasSequence) : false);
   });
-  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, [data-conflict-action]').forEach(button => {
+  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, .trace-base, [data-conflict-action]').forEach(button => {
     button.disabled = !enabled;
   });
+  updateBaseEditor();
 }
 
 function updateAnalyzeButton() {
@@ -563,7 +742,7 @@ updateReadMode();
 
 function setBusyState(next) {
   busy = next;
-  document.querySelectorAll('#uploadSection input, #uploadSection button').forEach(el => { el.disabled = next; });
+  document.querySelectorAll('#uploadSection input, #uploadSection button, #manualTrimming input, #manualTrimming button').forEach(el => { el.disabled = next; });
   updateAnalyzeButton();
   uploadSection.setAttribute('aria-busy', String(next));
   if (next) setResultActions(false);
@@ -594,6 +773,15 @@ async function readPrimer(target) {
   catch (error) { fieldError(input, `${target === 'F' ? 'Forward' : 'Reverse'} primer: ${error.message}`); }
 }
 
+function renderConsensusFasta(id, result) {
+  const view = resultTraceViews.get(id);
+  const seqEl = document.getElementById(id);
+  const fasta = resultFasta(result, id);
+  seqEl.innerHTML = fasta ? renderConsensusHtml(fasta, view.rows, view.uncalled, { edits: manualEdits.get(id) }) : '';
+  if (id === 'strict' && !fasta) seqEl.textContent = 'No high-confidence consensus sequence could be made.';
+  seqEl.hidden = !fasta && id !== 'strict';
+}
+
 function renderOutput(id, result) {
   const key = OUTPUT_KEYS[id];
   const report = result.outputs[key];
@@ -605,10 +793,7 @@ function renderOutput(id, result) {
   }
   const uncalled = view?.uncalled ?? [];
   resultTraceViews.set(id, { ...conflicts, uncalled, selected: 0 });
-  const seqEl = document.getElementById(id);
-  seqEl.innerHTML = fasta.seq ? renderConsensusHtml(fasta.fasta, conflicts.rows, uncalled) : '';
-  if (id === 'strict' && !fasta.seq) seqEl.textContent = 'No high-confidence consensus sequence could be made.';
-  seqEl.hidden = !fasta.seq && id !== 'strict';
+  renderConsensusFasta(id, result);
   const empty = document.getElementById(`${id}Empty`);
   if (empty) empty.hidden = Boolean(fasta.seq);
   const alignment = view?.alignment ?? (id === 'primerTrim' ? extractPrimerReadAlignment(report, result.outputs.consensus_full) : extractReadAlignment(report));
@@ -645,10 +830,16 @@ function renderConflictControls(id) {
 
 function inspectResultBase(id, site, source, conflictIndex) {
   if (!site) return;
+  if (editorOutput === id && editPosition.valueAsNumber !== site.position) {
+    editPosition.value = site.position;
+    updateBaseEditor();
+  }
+  const read = Boolean(READ_DIRECTIONS[id]);
   const uncalled = conflictIndex === undefined;
   const focused = traceViewer.focusPositions({ forward: site.forwardPosition, reverse: site.reversePosition }, site.reverseComplemented);
   if (!focused) {
-    setStatus(uncalled ? 'The chromatogram position for this uncalled base is unavailable.'
+    setStatus(read || site.base ? 'The chromatogram position for this base is unavailable.'
+      : uncalled ? 'The chromatogram position for this uncalled base is unavailable.'
       : 'Could not locate this conflict in the loaded chromatograms. Review its read positions in the downloaded report.', true);
     return;
   }
@@ -659,9 +850,11 @@ function inspectResultBase(id, site, source, conflictIndex) {
     renderConflictControls(id);
   }
   const label = resultTabs.find(tab => tab.dataset.output === id).textContent;
-  const positions = [focused.forward && `Forward .ab1: base ${focused.forward}`, focused.reverse && `Reverse .ab1: base ${focused.reverse}`].filter(Boolean);
+  const positions = read ? [`Original .ab1 base ${focused.forward ?? focused.reverse}`]
+    : [focused.forward && `Forward .ab1: base ${focused.forward}`, focused.reverse && `Reverse .ab1: base ${focused.reverse}`].filter(Boolean);
+  const code = site.base || (uncalled ? 'N' : '');
   document.getElementById('traceReviewLabel').textContent = [
-    `${label}: consensus base ${site.position}${uncalled ? ' (N)' : ''}`,
+    `${label}: ${read ? 'FASTA' : 'consensus'} base ${site.position}${code ? ` (${code})` : ''}`,
     ...positions,
     'Blue outlines mark the selected bases.',
   ].join('\n');
@@ -674,9 +867,35 @@ function inspectResultBase(id, site, source, conflictIndex) {
 }
 
 resultsBox.addEventListener('click', event => {
-  const button = event.target.closest('.conflict-base, .uncalled-base, [data-conflict-action]');
+  const button = event.target.closest('.conflict-base, .uncalled-base, .trace-base, [data-conflict-action]');
   if (!button || busy || !runState.isFresh()) return;
   const id = button.closest('[data-output-panel]')?.dataset.outputPanel;
+  if (button.dataset.editedPosition !== undefined) {
+    const position = Number(button.dataset.editedPosition);
+    const site = assemblyTraceSite(runState.result.alignment, OUTPUT_KEYS[id], position);
+    if (site?.forwardPosition || site?.reversePosition) {
+      inspectResultBase(id, { ...site, base: button.textContent }, button);
+    } else if (editorOutput === id) {
+      consensusEditor.open = true;
+      editPosition.value = position;
+      updateBaseEditor();
+      editPosition.focus();
+    }
+    return;
+  }
+  if (button.dataset.readPosition !== undefined) {
+    const window = readFastaWindow(runState.result, id);
+    const position = Number(button.dataset.readPosition);
+    if (!window || window[0] + position > window[1]) {
+      setStatus('The chromatogram position for this base is unavailable.', true);
+      return;
+    }
+    inspectResultBase(id, {
+      position, base: button.textContent, [`${READ_DIRECTIONS[id]}Position`]: window[0] + position,
+      reverseComplemented: false,
+    }, button);
+    return;
+  }
   const view = resultTraceViews.get(id);
   if (!view) return;
   if (button.dataset.uncalledIndex !== undefined) {
@@ -702,7 +921,7 @@ resultsBox.addEventListener('click', event => {
 document.getElementById('returnToResult').addEventListener('click', () => {
   if (!traceReturnTarget || !runState.isFresh()) return;
   selectResultTab(traceReturnTarget.id);
-  const target = traceReturnTarget.element;
+  const target = traceReturnTarget.element?.isConnected ? traceReturnTarget.element : document.getElementById(traceReturnTarget.id);
   target?.focus({ preventScroll: true });
   target?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
 });
@@ -716,25 +935,43 @@ document.getElementById('traceReset').addEventListener('click', () => {
 
 function renderResults(result) {
   clearResultTraceReview();
+  manualEdits.clear();
+  resultTraceViews.clear();
+  editorOutput = null;
   const { outputs, alignment, overlapPassed } = result;
   const forwardLabel = result.request.files.reverse ? 'Forward read' : 'Single read';
   document.getElementById('readFTab').textContent = forwardLabel;
   document.getElementById('readFTitle').textContent = forwardLabel;
+  const manualRanges = [['trimF', result.request.files.reverse ? 'forward read' : 'read'], ['trimR', 'reverse read']].flatMap(([field, label]) => {
+    const range = result.request.settings[field];
+    return range ? [`${label} bases ${range.replace(':', '–')}`] : [];
+  });
+  const manualNotice = document.getElementById('manualRangeNotice');
+  manualNotice.textContent = manualRanges.length ? `Manual trimming kept ${manualRanges.join(' and ')}.` : '';
+  manualNotice.hidden = !manualRanges.length;
   const repeatsFullMerge = primerTrimRepeatsFullMerge(outputs);
   primerTrimOutput.hidden = repeatsFullMerge;
   document.getElementById('primerTrimReadAlignment').hidden = repeatsFullMerge;
   for (const id of ['strict', 'full', 'primerTrim']) {
     if (outputs[OUTPUT_KEYS[id]] && (id !== 'primerTrim' || !repeatsFullMerge)) renderOutput(id, result);
   }
-  for (const [id, direction] of Object.entries(READ_DIRECTIONS)) {
+  for (const id of Object.keys(READ_DIRECTIONS)) {
     if (!outputs[OUTPUT_KEYS[id]]) continue;
-    const window = result.readWindows[id === 'readTrim' ? 'primerTrim' : direction];
-    const details = window?.length === 3 && window.every(Number.isSafeInteger)
+    const window = readFastaWindow(result, id);
+    const details = window
       ? `Original read bases ${window[0] + 1}–${window[1]} of ${window[2]}.`
       : 'Sequence in the original read direction.';
     document.getElementById(`${id}Details`).textContent = details;
+    const mixed = `${id}Mixed`;
+    const primarySequence = extractCleanFasta(outputs[OUTPUT_KEYS[id]]).seq;
+    const mixedSequence = extractCleanFasta(outputs[OUTPUT_KEYS[mixed]]).seq;
+    document.getElementById(mixed).closest('.read-fasta').hidden = !mixedSequence || primarySequence === mixedSequence;
     for (const target of [id, `${id}Mixed`]) {
-      document.getElementById(target).innerHTML = renderConsensusHtml(resultFasta(result, target));
+      const sequence = target === id ? primarySequence : mixedSequence;
+      document.getElementById(target).innerHTML = renderConsensusHtml(resultFasta(result, target), [], [], { read: true });
+      const legend = document.getElementById(`${target}Legend`);
+      legend.innerHTML = renderReadFastaLegend(sequence);
+      legend.hidden = !legend.firstElementChild;
     }
   }
   document.getElementById('fullReadCoverage').innerHTML = renderReadCoverageHtml(outputs.consensus_full, undefined, alignment, overlapPassed);
@@ -780,6 +1017,14 @@ async function submitAnalysis(request, requestId) {
     }
     const data = await resp.json();
     if (!data.outputs || typeof data.outputs !== 'object') throw new Error('The server returned no analysis outputs. Please try again.');
+    for (const [field, key] of [['trimF', 'trim_f'], ['trimR', 'trim_r']]) {
+      if (!settings[field]) continue;
+      const [first, last] = settings[field].split(':').map(Number);
+      const window = data.summary?.[key];
+      if (data.analysis?.parameters?.[field] !== settings[field] || window?.[0] !== first - 1 || window[1] !== last) {
+        throw new Error('The server did not apply the manual read range. Use Mott or retry with an updated server.');
+      }
+    }
     const alignment = readAssemblyAlignment(data.summary, data.outputs);
     if (!runState.complete(requestId, {
       request, outputs: data.outputs, warnings: Array.isArray(data.warnings) ? data.warnings : [],
@@ -838,6 +1083,15 @@ analyzeBtn.addEventListener('click', async () => {
       minPhred: Math.round(clampNumericInput(qPhredInput, 20)),
       secondary_peak_threshold: Math.round(clampNumericInput(secPeakInput, 33)),
     };
+    for (const [file, key] of [[fF, 'F'], [fR, 'R']]) {
+      const draft = file && trimDrafts.get(file);
+      if (!draft) continue;
+      if (!validManualRange(draft)) {
+        manualTrimming.open = true;
+        fieldError(document.getElementById(`trimStart${key}`), `Enter a read range using bases 1 to ${draft.length}, with the first base at or before the last.`);
+      }
+      settings[`trim${key}`] = `${draft.first}:${draft.last}`;
+    }
     mottInput.value = settings.mottCutoff;
     traceViewer.setMottCutoff(settings.mottCutoff);
     qPhredInput.value = settings.minPhred;
@@ -861,7 +1115,8 @@ analyzeBtn.addEventListener('click', async () => {
     loading.style.display = 'none';
     setBusyState(false);
     setResultActions(runState.isFresh());
-    const invalid = [...uploadSection.querySelectorAll('[aria-invalid="true"]')].find(input => input.getClientRects().length);
+    const invalid = [...document.querySelectorAll('#uploadSection [aria-invalid="true"], #manualTrimming [aria-invalid="true"]')]
+      .find(input => input.getClientRects().length);
     invalid?.focus();
   }
 });
@@ -961,12 +1216,13 @@ for (const [selector, clean, download] of [
     if (!runState.isFresh() || busy) return;
     const id = btn.dataset.target;
     const result = runState.result;
-    const content = clean ? resultFasta(result, id) : result.outputs[OUTPUT_KEYS[id]];
+    const content = clean ? resultFasta(result, id) : resultReport(result, id);
     if (!content) return;
     if (download) {
       const label = RESULT_LABELS[id];
       const suffix = result.request.files.reverse ? label : label.replace(/^forward-/, 'single-read-');
-      triggerTextDownload(content, `SangerAnalyst-${getSampleSlug(id)}-${suffix}.${clean ? 'fasta' : 'txt'}`);
+      const edited = manualEdits.get(id)?.size ? '-edited' : '';
+      triggerTextDownload(content, `SangerAnalyst-${getSampleSlug(id)}-${suffix}${edited}.${clean ? 'fasta' : 'txt'}`);
     } else flashCopied(btn, content);
   }));
 }
@@ -974,7 +1230,7 @@ for (const [selector, clean, download] of [
 document.querySelectorAll('.blast-btn').forEach(button => button.addEventListener('click', () => {
   if (!runState.isFresh() || busy) return;
   const { target, program } = button.dataset;
-  const { fasta } = extractCleanFasta(runState.result.outputs[OUTPUT_KEYS[target]]);
+  const fasta = resultFasta(runState.result, target);
   if (!fasta) return;
   // Load the editable query form. POST keeps the FASTA out of the address bar.
   const form = document.createElement('form');

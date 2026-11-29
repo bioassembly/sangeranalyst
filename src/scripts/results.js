@@ -1,4 +1,4 @@
-import { extractCleanFasta } from './sequtils.js';
+import { baseCodes, extractCleanFasta } from './sequtils.js';
 
 const READ_ROW = /^(forward|reverse(?:_rc)?)(\s+\d+\s+)([ACGTNRYKMSWBDHV-]+)(\s+\d+\s*)$/i;
 const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -23,12 +23,18 @@ function originalReadPosition(row, trim, reversed = false) {
   };
 }
 
-function uncalledTraceSites(sequence, forward, reverse, summary) {
-  if (!sequence.includes('N')) return [];
+function tracePositionReaders(forward, reverse, summary) {
   const reverseOrder = ['reverse', 'revcomp'].includes(summary.orientation);
   const knownOrientation = reverseOrder || ['raw', 'complement'].includes(summary.orientation);
-  const forwardPositionAt = originalReadPosition(forward, summary.trim_f);
-  const reversePositionAt = originalReadPosition(reverse, knownOrientation ? summary.trim_r : null, reverseOrder);
+  return [
+    originalReadPosition(forward, summary.trim_f),
+    originalReadPosition(reverse, knownOrientation ? summary.trim_r : null, reverseOrder),
+  ];
+}
+
+function uncalledTraceSites(sequence, forward, reverse, summary) {
+  if (!sequence.includes('N')) return [];
+  const [forwardPositionAt, reversePositionAt] = tracePositionReaders(forward, reverse, summary);
   const sites = [];
   for (let column = 0; column < sequence.length; column++) {
     const forwardPosition = forwardPositionAt(forward[column]);
@@ -64,8 +70,23 @@ export function readAssemblyAlignment(summary, outputs) {
     overlap && Number.isSafeInteger(site?.column) && site.column >= overlap.start && site.column < overlap.end);
   const uncalled = uncalledTraceSites(full, forward, reverse, summary);
   return { forward, reverse, full, views, conflicts, uncalled, orientation: summary.orientation,
+    trim_f: summary.trim_f, trim_r: summary.trim_r,
     overlapPassed: summary.overlap_passed, identicalInputs: summary.identical_inputs === true,
     primerSites: { forward: bounds(alignment.primer_sites?.forward), reverse: bounds(alignment.primer_sites?.reverse) } };
+}
+
+export function assemblyTraceSite(model, key, position) {
+  const bounds = model?.views[key]?.bounds;
+  if (!bounds || !Number.isSafeInteger(position) || position < 1 || position > bounds.end - bounds.start) return null;
+  const column = bounds.start + position - 1;
+  const [forwardPositionAt, reversePositionAt] = tracePositionReaders(model.forward, model.reverse, model);
+  let forwardPosition, reversePosition;
+  for (let index = 0; index <= column; index++) {
+    forwardPosition = forwardPositionAt(model.forward[index]);
+    reversePosition = reversePositionAt(model.reverse[index]);
+  }
+  return { position, forwardPosition, reversePosition, reverseComplemented: false,
+    forwardBase: model.forward[column], reverseBase: model.reverse[column] };
 }
 
 export function assemblyOutputView(model, key) {
@@ -446,23 +467,34 @@ function conflictButton(markup, site, index) {
 }
 
 // Add trace navigation without changing sequence text or the clean FASTA export.
-export function renderConsensusHtml(fasta, sites = [], uncalled = []) {
+export function renderConsensusHtml(fasta, sites = [], uncalled = [], { read = false, edits } = {}) {
   const byPosition = new Map(sites.map((site, index) => [site.position, { site, index }]));
   const uncalledIndices = new Map(uncalled.map((site, index) => [site.position, index]));
   let position = 0;
   return String(fasta || '').split('\n').map(line => {
     if (!/^[ACGTNRYKMSWBDHV]+$/i.test(line)) return escapeHtml(line);
     return [...line].map(base => {
-      const className = base === 'N' ? 'uncalled' : /[RYKMSWBDHV]/.test(base) ? 'amb' : '';
       const conflict = byPosition.get(++position);
+      const edited = edits?.has(position);
+      const className = edited ? 'manual-base' : base === 'N' ? 'uncalled' : /[RYKMSWBDHV]/.test(base) ? 'amb' : '';
       const markup = className ? `<span class="${className}">${base}</span>`
         : conflict ? `<span class="aln-mismatch">${base}</span>` : base;
+      if (read && className) return `<button type="button" class="trace-base" data-read-position="${position}"
+        title="View ${base} at FASTA base ${position} in the chromatogram" aria-label="View ${base} at FASTA base ${position}">${markup}</button>`;
       if (conflict) return conflictButton(markup, conflict.site, conflict.index);
       const index = uncalledIndices.get(position);
+      if (edited) return `<button type="button" class="trace-base" data-edited-position="${position}"
+        title="Review edited base ${position}" aria-label="Review edited base ${position}">${markup}</button>`;
       return index === undefined ? markup : `<button type="button" class="uncalled-base" data-uncalled-index="${index}"
         title="Inspect uncalled base ${position} in chromatograms" aria-label="Inspect uncalled consensus base ${position}">${markup}</button>`;
     }).join('');
   }).join('\n');
+}
+
+export function renderReadFastaLegend(sequence) {
+  const shown = new Set(sequence);
+  return baseCodes.filter(([code]) => shown.has(code)).map(([code, bases]) =>
+    `<li><span class="${code === 'N' ? 'uncalled' : 'amb'}">${code}</span> ${code === 'N' ? 'Unresolved base' : bases}</li>`).join('');
 }
 
 // "Position" in a conflict table is one-based in that report's consensus.
