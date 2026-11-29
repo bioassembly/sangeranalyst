@@ -772,19 +772,21 @@ test('rejected joins stay exportable with warnings in maps and reports', () => w
   }
 }));
 
-test('all-N sequences remain exportable and identical inputs are flagged', () => withPage(async page => {
+test('identical inputs retain all-N warnings, exports, and a report note', () => withPage(async page => {
   const strict = '>strict\nNNNN\n';
+  const report = strict + '\n# Both uploads are identical and provide evidence from one read.\n';
   const notes = ['contains only Ns (no bases were called).'];
-  await assemble(page, { outputs: { consensus_strict: strict, consensus_full: strict },
-    warnings: ['WARNING: Both uploads are identical.', `WARNING: High Confidence ${notes[0]}`],
+  await assemble(page, { outputs: { consensus_strict: report, consensus_full: report },
+    warnings: [`WARNING: High Confidence ${notes[0]}`],
     summary: { overlap_passed: true, identical_inputs: true, alignment: {
       schema_version: 1, forward: 'ACGT', reverse: 'ACGT', overlap_span: [0, 4],
       outputs: { consensus_full: { span: [0, 4], notes }, consensus_strict: { span: [0, 4], notes } },
     } },
   });
-  assert.match(await page.locator('#strictReadCoverage').textContent(), /Both uploads are identical/);
+  assert.doesNotMatch(await page.locator('#results').textContent(), /Both uploads are identical/);
   assert.match(await page.locator('#strictReadCoverage').textContent(), /contains only Ns/);
   assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="strict"]'))).text, strict);
+  assert.equal((await download(page, page.locator('.download-btn[data-target="strict"]'))).text, report);
   assert.equal(await page.locator('.copy-fasta-btn[data-target="strict"]').isEnabled(), true);
   for (const program of ['blastn', 'blastx']) {
     assert.equal(await page.locator(`.blast-btn[data-target="strict"][data-program="${program}"]`).isEnabled(), true);

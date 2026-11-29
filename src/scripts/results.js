@@ -71,7 +71,7 @@ export function readAssemblyAlignment(summary, outputs) {
   const uncalled = uncalledTraceSites(full, forward, reverse, summary);
   return { forward, reverse, full, views, conflicts, uncalled, orientation: summary.orientation,
     trim_f: summary.trim_f, trim_r: summary.trim_r,
-    overlapPassed: summary.overlap_passed, identicalInputs: summary.identical_inputs === true,
+    overlapPassed: summary.overlap_passed,
     primerSites: { forward: bounds(alignment.primer_sites?.forward), reverse: bounds(alignment.primer_sites?.reverse) } };
 }
 
@@ -295,7 +295,6 @@ function renderSequenceMap(rows, length, label, selection = null, { coordinates 
 function coverageNotices(model, key, overlapPassed) {
   const notes = [];
   if (overlapPassed === false) notes.push('Overlap validation failed. The map shows the candidate alignment.');
-  if (model?.identicalInputs) notes.push('Both uploads are identical and provide evidence from one read.');
   const label = { consensus_full: 'Full Merge', consensus_strict: 'High Confidence', primer_trim: 'Primer-Trimmed' }[key];
   for (const note of model?.views[key].notes || []) notes.push(`${label} ${note}`);
   return notes.map(note => `<p class="small coverage-note">${escapeHtml(note)}</p>`).join('');
