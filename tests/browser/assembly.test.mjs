@@ -383,25 +383,31 @@ test('upload errors keep the backend file-specific explanation', () => withPage(
   assert.equal(await page.getByRole('button', { name: 'Analyze', exact: true }).isEnabled(), true);
 }));
 
-test('single-read mode uses its own upload and keeps both FASTAs', () => withPage(async page => {
+test('single-read mode keeps both original FASTAs and their primer-trimmed copies', () => withPage(async page => {
   const primary = '>Single_Read\nACGTANGTACGTACGTACGT\n';
   const mixed = '>Single_Read_IUPAC\nRCGHANGTACGTACGTACGT\n';
   const report = primary.replace('>Single_Read', '>Forward_Read') + '\n# ==== Significant secondary peaks in Forward Chromatogram:\n# 4  1  A  G  60\n';
+  const trimmed = '>Primer_Trimmed_Read\nACGTACGT\n';
+  const trimmedMixed = '>Primer_Trimmed_Read_IUPAC\nACGTACGT\n';
   let submitted = false;
   await page.route(api, route => {
     const multipart = route.request().postData();
     assert.match(multipart, /name="fileF"; filename="rev_control\.ab1"/);
-    assert.doesNotMatch(multipart, /name="(?:fileR|primerF|primerR)"/);
+    assert.match(multipart, /name="primerF"\r\n\r\nACGTACGTACGT\r\n/);
+    assert.doesNotMatch(multipart, /name="(?:fileR|primerR)"/);
     submitted = true;
     return route.fulfill({
-      json: { outputs: { read_forward: report, read_forward_iupac: mixed.replace('>Single_Read', '>Forward_Read') },
-        summary: { trim_f: [3, 23, 25] }, warnings: [] },
+      json: { outputs: {
+        read_forward: report, read_forward_iupac: mixed.replace('>Single_Read', '>Forward_Read'),
+        read_primer_trim: trimmed + '\n# No significant secondary peak in "Forward Chromatogram"\n',
+        read_primer_trim_iupac: trimmedMixed,
+      }, summary: { trim_f: [3, 23, 25], trim_read_primer: [15, 23, 25] }, warnings: [] },
       headers: { 'access-control-allow-origin': '*' },
     });
   });
   await page.goto(`${origin}/sangeranalyst/`);
   const analyze = page.getByRole('button', { name: 'Analyze', exact: true });
-  const mode = page.getByRole('switch', { name: 'Analyze a single read' });
+  const mode = page.getByRole('switch', { name: 'Single chromatogram' });
   assert.equal(await mode.count(), 1);
   assert.equal(await mode.isChecked(), false);
   assert.equal(await analyze.isDisabled(), true);
@@ -417,17 +423,18 @@ test('single-read mode uses its own upload and keeps both FASTAs', () => withPag
   assert.equal(await analyze.isEnabled(), true);
 
   await mode.check();
-  const single = page.getByLabel('Read (.ab1)', { exact: true });
+  const single = page.getByLabel('Chromatogram (.ab1)', { exact: true });
   assert.equal(await single.isVisible(), true);
   assert.equal(await analyze.isDisabled(), true);
-  for (const hidden of [forward, reverse, primer, page.locator('#swapReadsBtn')]) {
+  for (const hidden of [forward, reverse, page.locator('#swapReadsBtn')]) {
     assert.equal(await hidden.isVisible(), false);
   }
+  assert.equal(await primer.isVisible(), true);
   await single.setInputFiles(demoFile('rev_control.ab1'));
   await analyze.click();
   await status(page, 'Analysis complete.');
   assert.equal(submitted, true);
-  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Single read']);
+  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Single read', 'Primer trimmed read']);
   assert.match(await page.locator('#readFDetails').textContent(), /Original read bases 4–23 of 25/);
   assert.equal(await page.locator('#readF').textContent(), primary);
   assert.equal(await page.locator('#readFMixed').textContent(), mixed);
@@ -437,6 +444,11 @@ test('single-read mode uses its own upload and keeps both FASTAs', () => withPag
   assert.deepEqual(await download(page, mixedDownload), { name: 'SangerAnalyst-rev_control-single-read-iupac.fasta', text: mixed });
   await page.getByRole('columnheader', { name: 'Read position', exact: true }).waitFor();
   assert.match(await page.locator('#sharedPeaks tbody').textContent(), /Read41AG60%/);
+  await page.getByRole('tab', { name: 'Primer trimmed read', exact: true }).click();
+  assert.match(await page.locator('#readTrimDetails').textContent(), /Original read bases 16–23 of 25/);
+  assert.match(await page.locator('#sharedPeaks').textContent(), /no significant secondary peaks/);
+  assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="readTrim"]'))).text, trimmed);
+  assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="readTrimMixed"]'))).text, trimmedMixed);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 
   await mode.uncheck();

@@ -22,7 +22,7 @@ https://bioassembly.github.io/sangeranalyst
 ## ✨ Features
 
 - **Input chromatograms** — forward/reverse traces appear immediately on file selection or **Try demo data**, with zoom, pan, quality shading and secondary-peak markers. Typical-peak scaling keeps neighboring peaks readable; **Fit all peaks** reveals full heights. Select a marker or choose a peak to inspect its bases and original-signal ratio. Traces work without the analysis API. Secondary-peak markers appear after Analyze and refilter locally when trimming or threshold settings change.
-- **Single-read analysis** — turn on **Analyze a single read** above the uploads. The **Single read** result tab has separate FASTAs for primary calls and mixed bases, plus a shared peak report.
+- **Single-read analysis** — turn on **Single chromatogram** above the uploads. The **Single read** tab has FASTAs for primary calls and mixed bases. When a primer supports a cut, **Primer trimmed read** adds both trimmed versions.
 - **Final read alignment** — consensus tabs bring together the final FASTA, alignment, and exports, with mismatch, gap, mixed-base, and `N` highlighting. Select a conflict to inspect the corresponding chromatogram bases.
 - **Read-coverage maps** — forward and reverse reads share a full-merge coordinate axis. Red boundaries show the region used for consensus, while shading marks excluded regions. Coloured markers identify mismatches, mixed bases, and `NNNN`; white gaps appear only on the affected read.
 - **Primer-binding visualization** — primer bars sit beside their corresponding template reads, with a colour legend and gapped binding alignments. The primer-trimmed read alignment shows only the retained sequence.
@@ -59,7 +59,7 @@ These files are available in the **`public/demo/`** directory of this repository
 Visit **https://bioassembly.github.io/sangeranalyst**
 
 ### **2. Upload Input Files**
-For a consensus, choose the forward and reverse `.ab1` files. Optional primers can trim the consensus. Turn on **Analyze a single read** to show one **Read (.ab1)** field. Switching modes keeps the files you chose in each mode.
+For a consensus, choose the forward and reverse `.ab1` files. Turn on **Single chromatogram** to show one **Chromatogram (.ab1)** field. Optional primers work in either mode. Switching modes keeps the files you chose in each mode and the primers you entered.
 
 ### **3. Adjust Processing Settings (Optional)**  
 Defaults work well for most datasets (Mott `0.1`, min Phred `20`, secondary peak `33%`).  
@@ -74,7 +74,7 @@ Click **Analyze** to generate the FASTAs and reports. The server clears the temp
 ### **5. Inspect Results**
 Switch between result tabs to review the FASTAs and reports. With a pair, the consensus tabs also show coverage maps and alignments. Highlighted consensus conflicts take you to the corresponding chromatogram bases.
 
-Single-read analysis opens the **Single read** tab. Paired analysis opens **High confidence**, **Full merge**, **Forward read**, and **Reverse read**, plus **Primer trimmed** when available.
+Single-read analysis opens the **Single read** tab and adds **Primer trimmed read** when at least one primer supports a cut. Paired analysis opens **High confidence**, **Full merge**, **Forward read**, and **Reverse read**, plus **Primer trimmed** when available.
 
 #### 🔹 High-Confidence Consensus  
 Derived from the region that passes the forward–reverse overlap check. The alignment shows conflicts and gaps, and lets you inspect both reads at a disagreement. A mixed base supported by a secondary peak can appear as an IUPAC code.
