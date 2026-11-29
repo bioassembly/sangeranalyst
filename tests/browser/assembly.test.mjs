@@ -373,7 +373,7 @@ test('empty consensus and clipboard failure are explained visibly', () => withPa
   assert.match(await page.locator('#status').textContent(), /Download/);
 }));
 
-test('the website citation can be read and copied from the footer link', () => withPage(async page => {
+test('the versioned citation can be copied above How Does It Work', () => withPage(async page => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: async text => {
@@ -382,21 +382,17 @@ test('the website citation can be read and copied from the footer link', () => w
     } },
   }));
   await page.goto(`${origin}/sangeranalyst/`);
-  const link = page.getByRole('link', { name: 'Cite SangerAnalyst', exact: true });
-  assert.equal(await link.count(), 1);
-  await link.click();
-  assert.equal(new URL(page.url()).hash, '#citation');
+  const how = page.getByRole('heading', { name: 'How Does It Work?', exact: true });
+  assert.equal(await how.evaluate(heading => heading.closest('.how').previousElementSibling.id), 'citation');
+  assert.equal(await page.locator('footer').getByRole('link', { name: 'Cite SangerAnalyst', exact: true }).count(), 0);
   const citation = page.getByRole('region', { name: 'Cite SangerAnalyst' });
-  const apa = 'Bioassembly. (n.d.). SangerAnalyst [Computer software]. https://bioassembly.github.io/sangeranalyst/';
+  const apa = 'Bioassembly. (2026). SangerAnalyst (Version 1.3.0) [Computer software]. https://bioassembly.github.io/sangeranalyst/';
   assert.equal(await citation.locator('#citationApa').textContent(), apa);
+  assert.equal(await citation.evaluate(section => getComputedStyle(section).boxShadow), 'none');
+  assert.equal(await citation.getByText('BibTeX', { exact: true }).count(), 0);
   await citation.getByRole('button', { name: 'Copy citation', exact: true }).click();
   await page.waitForFunction(apa => window.copiedCitation === apa, apa);
 
-  await citation.locator('summary').click();
-  const bibtex = await citation.locator('#citationBibtex').textContent();
-  assert.match(bibtex, /^@software\{bioassembly_sangeranalyst,\n  author = \{\{Bioassembly\}\},/);
-  await citation.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
-  await page.waitForFunction(bibtex => window.copiedCitation === bibtex, bibtex);
   await page.evaluate(() => { window.denyCopy = true; });
   await citation.getByRole('button', { name: 'Copy citation', exact: true }).click();
   assert.match(await citation.getByRole('status').textContent(), /Select and copy the citation/);

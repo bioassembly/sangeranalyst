@@ -315,9 +315,9 @@ pre{
   border-radius:12px;
   box-shadow:0 8px 24px rgba(16,24,40,0.06);
 }
-.citation-text { overflow-wrap: anywhere; }
-.citation-bibtex { margin-top: var(--space-md); }
-.citation-bibtex summary { cursor: pointer; font-weight: 600; }
+.citation-note { margin: var(--space-md) var(--space-xs) 0; font-size: 14px; color: var(--muted); }
+.citation-note h3 { margin: 0; font-size: inherit; font-weight: 600; }
+.citation-note p { margin: var(--space-xxs) 0; overflow-wrap: anywhere; }
 
 /* --- FOOTER --- */
 footer{
@@ -332,9 +332,8 @@ footer{
 }
 .footer-links{
   display:flex;
-  flex-wrap:wrap;
   gap:var(--space-sm);
-  justify-content:center;
+  justify-content:space-between;
   align-items:center;
 }
 .linkish{
