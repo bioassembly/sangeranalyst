@@ -343,6 +343,33 @@ test('settings and file edits invalidate exports and BLAST', () => withPage(asyn
   assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isDisabled(), true);
 }));
 
+test('resetting analysis parameters restores saved defaults and updates the trace', () => withPage(async page => {
+  await assemble(page);
+  const reset = page.getByRole('button', { name: 'Reset to defaults', exact: true });
+  const stale = page.locator('#staleResultNotice');
+  await reset.click();
+  assert.equal(await stale.isVisible(), false);
+
+  await page.locator('#mottCutoff').fill('1');
+  await page.locator('#qPhred').fill('70');
+  await page.locator('#secPeak').fill('100');
+  const analyze = page.getByRole('button', { name: 'Analyze', exact: true });
+  await analyze.click();
+  await status(page, 'Analysis complete.');
+  assert.equal(await stale.isVisible(), false);
+  assert.equal(await page.locator('#tracePeakInspector').isVisible(), false);
+
+  const settings = () => page.locator('#mottCutoff, #qPhred, #secPeak').evaluateAll(inputs => inputs.map(input => input.value));
+  await reset.click();
+  assert.deepEqual(await settings(), ['0.1', '20', '33']);
+  assert.equal(await stale.isVisible(), true);
+  assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isDisabled(), true);
+  assert.equal(await page.locator('#tracePeakSelect option').count(), 2);
+  assert.equal(await analyze.isEnabled(), true);
+  await page.reload();
+  assert.deepEqual(await settings(), ['0.1', '20', '33']);
+}));
+
 test('busy requests lock controls and restore them after API failure', () => withPage(async page => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
