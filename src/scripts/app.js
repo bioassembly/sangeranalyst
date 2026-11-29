@@ -245,6 +245,15 @@ secPeakInput.addEventListener('input', () => {
   if (Number.isFinite(v) && v >= 1 && v <= 100) traceViewer.setSecPeakThreshold(v);
 });
 
+document.getElementById('resetParametersBtn').addEventListener('click', () => {
+  if (settingInputs.every(input => input.value === input.defaultValue)) return;
+  for (const input of settingInputs) input.value = input.defaultValue;
+  traceViewer.setMottCutoff(mottInput.value);
+  traceViewer.setSecPeakThreshold(secPeakInput.value);
+  saveSettings();
+  invalidateResults();
+});
+
 const traceFiles = new Map();
 const trimDrafts = new WeakMap();
 const manualTrimming = document.getElementById('manualTrimming');
