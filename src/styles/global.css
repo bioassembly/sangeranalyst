@@ -230,6 +230,22 @@ button.secondary{
 button.secondary:hover{background:rgba(7,89,181,0.06)}
 button.secondary:disabled{opacity:0.6;cursor:wait}
 
+.analysis-settings {
+  display: grid;
+  gap: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid #e6eefc;
+}
+.analysis-settings-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+.analysis-settings-header h2 { margin: 0; font-size: 16px; }
+.analysis-settings-header .secondary { margin: 0; padding: 6px 10px; min-height: 32px; }
+
 /* --- RESULT SECTION --- */
 .result-section{
   margin-top:var(--space-lg);

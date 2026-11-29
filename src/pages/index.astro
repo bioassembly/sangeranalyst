@@ -77,48 +77,54 @@ const readTabs = [
           </div>
         </div>
 
-        <div class="row">
-          <div style="flex:1">
-            <label for="mottCutoff">
-              Mott Trim Cutoff
-            </label>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input id="mottCutoff" type="number" step="0.001" min="0.001" max="1" value="0.1" />
-              <button class="info-btn" id="mottInfoBtn" type="button" aria-label="Mott cutoff info" aria-expanded="false" aria-controls="m_tooltip">ℹ️</button>
+        <section class="analysis-settings" aria-labelledby="analysisSettingsHeading">
+          <div class="analysis-settings-header">
+            <h2 id="analysisSettingsHeading">Analysis settings</h2>
+            <button class="secondary" id="resetParametersBtn" type="button">Reset to defaults</button>
+          </div>
+
+          <div class="row">
+            <div style="flex:1">
+              <label for="mottCutoff">
+                Mott Trim Cutoff
+              </label>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input id="mottCutoff" type="number" step="0.001" min="0.001" max="1" value="0.1" />
+                <button class="info-btn" id="mottInfoBtn" type="button" aria-label="Mott cutoff info" aria-expanded="false" aria-controls="m_tooltip">ℹ️</button>
+              </div>
+              <div class="small">
+                Lower values remove more low-quality bases (shaded on the chromatograms).
+              </div>
             </div>
-            <div class="small">
-              Lower values remove more low-quality bases (shaded on the chromatograms).
+
+            <div style="flex:1">
+              <label for="qPhred">
+                Min Base Phred Quality
+              </label>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input id="qPhred" type="number" step="1" min="1" max="70" value="20" />
+                <button class="info-btn" id="qPhredInfoBtn" type="button" aria-label="Phred threshold info" aria-expanded="false" aria-controls="q_tooltip">ℹ️</button>
+              </div>
+              <div class="small">
+                Bases below this score are masked as “N” — including conflicts where both strands are low-quality.
+              </div>
             </div>
           </div>
 
-          <div style="flex:1">
-            <label for="qPhred">
-              Min Base Phred Quality
-            </label>
+          <div>
+            <label for="secPeak">Secondary peak threshold (%)</label>
             <div style="display:flex; gap:8px; align-items:center;">
-              <input id="qPhred" type="number" step="1" min="1" max="70" value="20" />
-              <button class="info-btn" id="qPhredInfoBtn" type="button" aria-label="Phred threshold info" aria-expanded="false" aria-controls="q_tooltip">ℹ️</button>
+              <input id="secPeak" type="number" step="1" min="1" max="100" value="33" />
+              <button class="info-btn" id="secPeakInfoBtn" type="button" aria-label="Secondary peak info" aria-expanded="false" aria-controls="sec_tooltip">ℹ️</button>
             </div>
             <div class="small">
-              Bases below this score are masked as “N” — including conflicts where both strands are low-quality.
+              Secondary peaks reaching this percentage of the primary peak’s height are marked (<span style="color:#d97706">◆</span>).
+            </div>
+            <div class="small">
+              Mixed bases supported by secondary peaks are represented with <button class="text-info-btn" id="iupacInfoBtn" type="button" aria-expanded="false" aria-controls="iupac_tooltip">IUPAC ambiguity codes</button>.
             </div>
           </div>
-        </div>
-
-        <div>
-          <label for="secPeak">Secondary peak threshold (%)</label>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <input id="secPeak" type="number" step="1" min="1" max="100" value="33" />
-            <button class="info-btn" id="secPeakInfoBtn" type="button" aria-label="Secondary peak info" aria-expanded="false" aria-controls="sec_tooltip">ℹ️</button>
-          </div>
-          <div class="small">
-            Secondary peaks reaching this percentage of the primary peak’s height are marked (<span style="color:#d97706">◆</span>).
-          </div>
-          <div class="small">
-            Mixed bases supported by secondary peaks are represented with <button class="text-info-btn" id="iupacInfoBtn" type="button" aria-expanded="false" aria-controls="iupac_tooltip">IUPAC ambiguity codes</button>.
-          </div>
-          <button class="secondary" id="resetParametersBtn" type="button">Reset to defaults</button>
-        </div>
+        </section>
 
         <div class="analyze-row">
           <button class="primary" id="analyzeBtn" type="button" disabled>Analyze</button>
