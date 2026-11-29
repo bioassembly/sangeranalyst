@@ -109,6 +109,26 @@ Further interface proposals are recorded in the [improvement plan](docs/UI_IMPRO
 
 ---
 
+## Citation
+
+If you use SangerAnalyst in your work, cite the software using [CITATION.cff](CITATION.cff) or one of the formats below.
+
+**APA**
+
+> Bioassembly. (n.d.). *SangerAnalyst* [Computer software]. <https://bioassembly.github.io/sangeranalyst/>
+
+**BibTeX**
+
+```bibtex
+@software{bioassembly_sangeranalyst,
+  author = {{Bioassembly}},
+  title = {{SangerAnalyst}},
+  url = {https://bioassembly.github.io/sangeranalyst/}
+}
+```
+
+---
+
 ## 🛠️ Roadmap (To-Do Next)
 
 - 🧭 **Reference mapping** — align consensus to a reference and highlight differences.  

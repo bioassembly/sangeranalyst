@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use SangerAnalyst in your work, please cite this software."
+type: software
+title: SangerAnalyst
+authors:
+  - name: Bioassembly
+repository-code: https://github.com/bioassembly/sangeranalyst
+url: https://bioassembly.github.io/sangeranalyst/
+license: MIT
