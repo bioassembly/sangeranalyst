@@ -481,7 +481,10 @@ test('single-read FASTA shows trace links and hides redundant ambiguity codes af
   assert.equal(await page.locator('#readF').textContent(), primary);
   assert.equal(await page.locator('#readFMixed').textContent(), mixed);
   await page.getByRole('heading', { name: 'With ambiguity codes', exact: true }).waitFor();
-  assert.deepEqual(await page.locator('#readFMixedLegend li').allTextContents(), ['R = A or G', 'H = A, C, or T', 'N = Unknown base']);
+  const legendItems = page.locator('#readFMixedLegend li');
+  assert.deepEqual(await legendItems.allTextContents(), ['R = A or G', 'H = A, C, or T', 'N = Unknown base']);
+  const [rTop, hTop, nTop] = await legendItems.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  assert.ok(rTop < hTop && hTop < nTop);
   assert.equal(await page.locator('#readFLegend').textContent(), 'N = Unknown base');
   await page.locator('#readFMixed').getByRole('button', { name: 'View R at FASTA base 1' }).click();
   assert.match(await page.locator('#traceReviewLabel').textContent(), /FASTA base 1 \(R\).*\nOriginal .ab1 base 4/);
