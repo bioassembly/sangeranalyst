@@ -373,7 +373,7 @@ test('empty consensus and clipboard failure are explained visibly', () => withPa
   assert.match(await page.locator('#status').textContent(), /Download/);
 }));
 
-test('the versioned citation can be copied above How Does It Work', () => withPage(async page => {
+test('the versioned citation appears in a matching panel and can be copied', () => withPage(async page => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: async text => {
@@ -388,7 +388,11 @@ test('the versioned citation can be copied above How Does It Work', () => withPa
   const citation = page.getByRole('region', { name: 'Cite SangerAnalyst' });
   const apa = 'Bioassembly. (2026). SangerAnalyst (Version 1.3.0) [Computer software]. https://bioassembly.github.io/sangeranalyst/';
   assert.equal(await citation.locator('#citationApa').textContent(), apa);
-  assert.equal(await citation.evaluate(section => getComputedStyle(section).boxShadow), 'none');
+  const panelStyle = element => {
+    const { backgroundColor, borderRadius, boxShadow } = getComputedStyle(element);
+    return { backgroundColor, borderRadius, boxShadow };
+  };
+  assert.deepEqual(await citation.evaluate(panelStyle), await page.locator('.how').filter({ has: how }).evaluate(panelStyle));
   assert.equal(await citation.getByText('BibTeX', { exact: true }).count(), 0);
   await citation.getByRole('button', { name: 'Copy citation', exact: true }).click();
   await page.waitForFunction(apa => window.copiedCitation === apa, apa);
