@@ -330,10 +330,6 @@ const readTabs = [
         <div id="primerResultBlock" class="result-block" data-output-panel="primerTrim" role="tabpanel" aria-labelledby="primerTrimTab" tabindex="0" hidden>
           <h4 class="result-title">Primer-trimmed consensus</h4>
           <p id="primerOutcome" class="server-warn" hidden></p>
-          <section class="primer-bindings" aria-labelledby="primerBindingTitle">
-            <h4 id="primerBindingTitle" class="alignment-title">Primer binding sites</h4>
-            <div id="primerBindingResults"></div>
-          </section>
           <div id="primerTrimOutput">
             <div class="sequence-toolbar">
               <span class="output-label">Consensus sequence (FASTA)</span>
@@ -369,14 +365,18 @@ const readTabs = [
               <span class="small">Sequence direction: 5′ → 3′</span>
             </div>
             <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
-            <div class="alignment-block">
-              <h4 class="alignment-title">Read alignment after primer trimming</h4>
-              <p class="small coordinate-note">Only the retained sequence is shown. Read positions refer to the quality-trimmed, oriented reads.</p>
-              <dl id="primerTrimAlignmentStats" class="alignment-stats"></dl>
-              <div id="primerTrimConflicts" class="conflict-review"></div>
-              <pre id="primerTrimReport" class="alignment-output" aria-label="Read alignment after primer trimming" tabindex="0"></pre>
-              <div class="alignment-key" aria-label="Base highlighting legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
-            </div>
+          </div>
+          <section class="primer-bindings" aria-labelledby="primerBindingTitle">
+            <h4 id="primerBindingTitle" class="alignment-title">Primer binding sites</h4>
+            <div id="primerBindingResults"></div>
+          </section>
+          <div id="primerTrimReadAlignment" class="alignment-block">
+            <h4 class="alignment-title">Read alignment after primer trimming</h4>
+            <p class="small coordinate-note">Only the retained sequence is shown. Read positions refer to the quality-trimmed, oriented reads.</p>
+            <dl id="primerTrimAlignmentStats" class="alignment-stats"></dl>
+            <div id="primerTrimConflicts" class="conflict-review"></div>
+            <pre id="primerTrimReport" class="alignment-output" aria-label="Read alignment after primer trimming" tabindex="0"></pre>
+            <div class="alignment-key" aria-label="Base highlighting legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
           </div>
           <div class="report-actions">
             <span class="report-label">Complete analysis report</span>
@@ -405,6 +405,12 @@ const readTabs = [
                 <pre id={target} class="sequence-output" aria-labelledby={`${target}Heading`} tabindex="0"></pre>
               </section>
             ))}
+            {id === 'readTrim' && (
+              <section id="readPrimerBindings" class="primer-bindings" aria-labelledby="readPrimerBindingTitle" hidden>
+                <h4 id="readPrimerBindingTitle" class="alignment-title">Primer binding sites</h4>
+                <div id="readPrimerBindingResults"></div>
+              </section>
+            )}
             <div class="report-actions">
               <span class="report-label">Read analysis report</span>
               <div class="result-controls">

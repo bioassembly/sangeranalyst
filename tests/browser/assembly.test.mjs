@@ -389,19 +389,26 @@ test('single-read mode keeps both original FASTAs and their primer-trimmed copie
   const report = primary.replace('>Single_Read', '>Forward_Read') + '\n# ==== Significant secondary peaks in Forward Chromatogram:\n# 4  1  A  G  60\n';
   const trimmed = '>Primer_Trimmed_Read\nACGTACGT\n';
   const trimmedMixed = '>Primer_Trimmed_Read_IUPAC\nACGTACGT\n';
+  const binding = [
+    `${'read'.padEnd(12)} ${'1'.padStart(7)} ACGTACGT-ACGT 12`,
+    `${' '.repeat(21)}||.|| || ||||`,
+    `${'primer_f'.padEnd(12)} ${'1'.padStart(7)} ACTTA-GTCACGT 12`,
+  ].join('\n');
   let submitted = false;
   await page.route(api, route => {
     const multipart = route.request().postData();
     assert.match(multipart, /name="fileF"; filename="rev_control\.ab1"/);
-    assert.match(multipart, /name="primerF"\r\n\r\nACGTACGTACGT\r\n/);
+    assert.match(multipart, /name="primerF"\r\n\r\nACTTAGTCACGT\r\n/);
     assert.doesNotMatch(multipart, /name="(?:fileR|primerR)"/);
     submitted = true;
     return route.fulfill({
       json: { outputs: {
         read_forward: report, read_forward_iupac: mixed.replace('>Single_Read', '>Forward_Read'),
-        read_primer_trim: trimmed + '\n# No significant secondary peak in "Forward Chromatogram"\n',
+        read_primer_trim: trimmed + '\n# No significant secondary peak in "Forward Chromatogram"\n\n' + binding,
         read_primer_trim_iupac: trimmedMixed,
-      }, summary: { trim_f: [3, 23, 25], trim_read_primer: [15, 23, 25] }, warnings: [] },
+      }, summary: { trim_f: [3, 23, 25], trim_read_primer: [15, 23, 25],
+        read_primer_sites: { forward: { span: [3, 15], reverse_complemented: false } },
+      }, warnings: [] },
       headers: { 'access-control-allow-origin': '*' },
     });
   });
@@ -419,7 +426,7 @@ test('single-read mode keeps both original FASTAs and their primer-trimmed copie
   assert.equal(await analyze.isDisabled(), true);
   assert.equal(await page.locator('#status').textContent(), '');
   await reverse.setInputFiles(demoFile('rev_control.ab1'));
-  await primer.fill('ACGTACGTACGT');
+  await primer.fill('ACTTAGTCACGT');
   assert.equal(await analyze.isEnabled(), true);
 
   await mode.check();
@@ -446,6 +453,18 @@ test('single-read mode keeps both original FASTAs and their primer-trimmed copie
   assert.match(await page.locator('#sharedPeaks tbody').textContent(), /Read41AG60%/);
   await page.getByRole('tab', { name: 'Primer trimmed read', exact: true }).click();
   assert.match(await page.locator('#readTrimDetails').textContent(), /Original read bases 16–23 of 25/);
+  const map = page.locator('#readPrimerBindingResults');
+  assert.ok(await map.evaluate(el => document.getElementById('readTrimMixed').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+  assert.deepEqual(await map.locator('.primer-map-row').allTextContents(), ['Read4–23', 'Primer F →4–15', 'Trimmed16–23']);
+  assert.equal(await map.locator('.primer-map-axis').textContent(), '25 bp');
+  assert.equal(await map.locator('.map-site.map-mismatch').getAttribute('title'), 'Mismatch: Read 6');
+  assert.deepEqual(await map.locator('.map-site.map-gap').evaluateAll(marks => marks.map(mark => mark.title)), [
+    'Gap: Read 9', 'Gap: Read between 11 and 12',
+  ]);
+  const aligned = map.getByLabel('Forward primer alignment', { exact: true });
+  assert.match(await aligned.textContent(), /^Read\s+4\s+ACGTACGT-ACGT 15/);
+  assert.equal(await aligned.locator('.aln-mismatch').count(), 2);
+  assert.equal(await aligned.locator('.aln-gap').count(), 4);
   assert.match(await page.locator('#sharedPeaks').textContent(), /no significant secondary peaks/);
   assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="readTrim"]'))).text, trimmed);
   assert.equal((await download(page, page.locator('.download-fasta-btn[data-target="readTrimMixed"]'))).text, trimmedMixed);
@@ -457,7 +476,7 @@ test('single-read mode keeps both original FASTAs and their primer-trimmed copie
   assert.equal(await reverse.isVisible(), true);
   assert.equal(await forward.evaluate(input => input.files[0].name), 'fwd_control.ab1');
   assert.equal(await reverse.evaluate(input => input.files[0].name), 'rev_control.ab1');
-  assert.equal(await primer.inputValue(), 'ACGTACGTACGT');
+  assert.equal(await primer.inputValue(), 'ACTTAGTCACGT');
   assert.equal(await analyze.isEnabled(), true);
   assert.equal(await primaryDownload.isDisabled(), true);
   assert.equal(await mixedDownload.isDisabled(), true);
@@ -700,6 +719,7 @@ test('primer trimming shows only the site used by the analysis', () => withPage(
   });
   await page.getByRole('tab', { name: 'Primer trimmed' }).click();
   const map = page.locator('#primerBindingResults');
+  assert.ok(await map.evaluate(el => document.getElementById('primerTrim').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
   const sites = map.locator('.primer-map-row:has(.primer-map-segment.primer-binding)');
   assert.deepEqual(await sites.allTextContents(), ['Primer F →1–4']);
   assert.equal(await map.getByRole('button').count(), 0);
@@ -738,7 +758,7 @@ test('primer-trimmed FASTA shows only the retained read alignment', () => withPa
   assert.doesNotMatch(await page.locator('#results').textContent(), /anchored span/);
   assert.match(await page.locator('#primerTrimReport').textContent(), /forward\s+5 ACGTACGTACGT 16/);
   assert.doesNotMatch(await page.locator('#primerTrimReport').textContent(), /forward\s+1 /);
-  assert.match(await page.locator('#primerTrimOutput .alignment-block > .coordinate-note').textContent(), /Only the retained sequence/);
+  assert.match(await page.locator('#primerTrimReadAlignment > .coordinate-note').textContent(), /Only the retained sequence/);
   const fasta = await download(page, page.locator('.download-fasta-btn[data-target="primerTrim"]'));
   assert.equal(fasta.text, '>trimmed\nACGTRYSWACGT\n');
   const raw = await download(page, page.locator('.download-btn[data-target="primerTrim"]'));
@@ -773,15 +793,16 @@ primer_r_rc     1 TGCA    4
   assert.equal(await page.locator('#primerBindingResults .map-selected').evaluate(el => getComputedStyle(el).borderLeftColor), 'rgb(189, 48, 56)');
   assert.equal(await page.locator('#primerBindingResults .primer-map-axis').textContent(), '22 bp');
   assert.equal(await page.locator('#primerBindingResults .primer-map-axis').evaluate(el => getComputedStyle(el, '::before').borderTopStyle), 'solid');
-  assert.match(await page.getByRole('region', { name: 'Primer binding sites' }).textContent(), /Full merge\s+19 TGCA 22/);
+  const bindings = page.getByRole('region', { name: 'Primer binding sites', exact: true });
+  assert.match(await bindings.textContent(), /Full merge\s+19 TGCA 22/);
   assert.equal(await page.getByLabel('Forward primer alignment', { exact: true }).locator('.aln-gap').count(), 2);
   const box = await page.locator('#primerBindingResults .primer-map').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 390);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await page.locator('.primer-bindings').scrollIntoViewIfNeeded();
+  await bindings.scrollIntoViewIfNeeded();
   await page.screenshot({ path: '/tmp/sanger-primer-bindings-mobile.png' });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.locator('.primer-bindings').scrollIntoViewIfNeeded();
+  await bindings.scrollIntoViewIfNeeded();
   await page.screenshot({ path: '/tmp/sanger-primer-bindings-desktop.png' });
   const fasta = await download(page, page.locator('.download-fasta-btn[data-target="primerTrim"]'));
   assert.equal(fasta.text, '>trimmed\nTTGCAAGCTTAGGC\n');

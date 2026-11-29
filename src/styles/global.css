@@ -1067,7 +1067,7 @@ pre .amb{
 .primer-map-track { position: relative; height: 16px; border-radius: 3px; background: var(--result-line); overflow: hidden; }
 .primer-map-segment { position: absolute; height: 100%; min-width: 2px; border-radius: 3px; }
 .primer-binding { background: #7652aa; }
-.primer-bindings { margin-bottom: 20px; }
+.primer-bindings { margin: 24px 0 20px; }
 .primer-retained { background: #1d5d88; }
 .read-forward { background: #2672a5; }
 .read-reverse { background: #20796e; }
