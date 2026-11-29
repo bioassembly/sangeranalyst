@@ -807,6 +807,7 @@ input[type="text"].text-primer {
 }
 .trace-btn:hover{border-color:var(--accent);color:var(--accent)}
 .trace-wrap{
+  position:relative;
   margin-top:10px;
   border:1px solid #e9ebef;
   border-radius:10px;
@@ -821,6 +822,35 @@ input[type="text"].text-primer {
   cursor:url('../assets/trace-grab.svg') 12 12, grab;
 }
 .trace-wrap canvas:active{cursor:url('../assets/trace-grabbing.svg') 12 12, grabbing}
+.trace-trim-edge{
+  --trim-line-x:2px;
+  position:absolute;
+  top:12px;
+  bottom:0;
+  width:22px;
+  transform:translateX(calc(-1 * var(--trim-line-x)));
+  touch-action:none;
+}
+.trace-trim-edge[data-trim-edge="start"]{--trim-line-x:20px}
+.trace-trim-edge,.trace-wrap.is-resizing-trim canvas{
+  cursor:url('../assets/trace-resize.svg') 12 12, ew-resize;
+}
+.trace-trim-edge::before,.trace-trim-edge::after{
+  content:"";
+  position:absolute;
+  left:var(--trim-line-x);
+  transform:translateX(-50%);
+}
+.trace-trim-edge::before{top:0;bottom:0;width:2px;background:#075bbd}
+.trace-trim-edge::after{
+  top:50%;
+  transform:translate(-50%,-50%);
+  width:8px;
+  height:18px;
+  border:1px solid #075bbd;
+  border-radius:3px;
+  background:#fff;
+}
 .trace-trim-status{margin:6px 0 0;font-size:12px}
 .trace-meta{
   margin-top:12px;

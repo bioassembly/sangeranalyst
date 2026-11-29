@@ -229,7 +229,7 @@ const traceViewer = attachTraceViewer({
   scaleNote: document.getElementById('traceScaleNote'),
   onPeaksChanged: updateTracePeaks,
   onPeakSelected: key => updateTracePeakDetail(key, true),
-  onTrimSelected: setDraggedTrimRange,
+  onTrimResized: setResizedTrimRange,
 });
 
 // Sync initial and live Mott / Secondary-peak parameters with input chromatograms
@@ -256,12 +256,9 @@ let traceRefreshGen = 0;
 manualTrimming.addEventListener('toggle', updateTrimControls);
 
 function updateTrimControls() {
-  const selecting = manualTrimming.open && !manualTrimming.hidden && !busy;
-  traceViewer.setTrimMode(selecting);
+  const trimming = manualTrimming.open && !manualTrimming.hidden;
+  traceViewer.setTrimMode(trimming, trimming && !busy);
   resetTrimmingRegions.disabled = busy || !Object.values(trimReads).some(({ file }) => trimDrafts.has(file));
-  document.getElementById('traceNavigationHint').textContent = selecting
-    ? 'Scroll to zoom, drag to select bases.'
-    : 'Scroll to zoom, drag to pan.';
 }
 
 function validManualRange(draft) {
@@ -309,14 +306,9 @@ function applyTrimChanges(resetInputs = false) {
   traceViewer.setTrimWindows(refreshTrimControls(resetInputs));
 }
 
-function setDraggedTrimRange(key, first, last) {
+function setResizedTrimRange(key, first, last) {
   const read = trimReads[key];
   if (busy || !read) return;
-  const current = trimDrafts.get(read.file);
-  if (current?.first === first && current.last === last) {
-    traceViewer.setTrimWindows(refreshTrimControls());
-    return;
-  }
   trimDrafts.set(read.file, { first, last, length: read.length });
   applyTrimChanges(true);
 }
