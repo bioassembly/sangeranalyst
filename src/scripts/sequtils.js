@@ -3,9 +3,9 @@
 
 const IUPAC_AMB_RE = /([RYKMSWBDHV])/g;
 export const baseCodes = [
-  ['R', 'A / G'], ['Y', 'C / T'], ['S', 'G / C'], ['W', 'A / T'],
-  ['K', 'G / T'], ['M', 'A / C'], ['B', 'C / G / T'],
-  ['D', 'A / G / T'], ['H', 'A / C / T'], ['V', 'A / C / G'], ['N', 'Any base'],
+  ['R', 'A or G'], ['Y', 'C or T'], ['S', 'C or G'], ['W', 'A or T'],
+  ['K', 'G or T'], ['M', 'A or C'], ['B', 'C, G, or T'],
+  ['D', 'A, G, or T'], ['H', 'A, C, or T'], ['V', 'A, C, or G'], ['N', 'Any base'],
 ];
 
 export function wrapFastaSeq(seq, width = 60) {

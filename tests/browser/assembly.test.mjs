@@ -481,8 +481,8 @@ test('single-read FASTA shows trace links and hides redundant ambiguity codes af
   assert.equal(await page.locator('#readF').textContent(), primary);
   assert.equal(await page.locator('#readFMixed').textContent(), mixed);
   await page.getByRole('heading', { name: 'With ambiguity codes', exact: true }).waitFor();
-  assert.match(await page.locator('#readFMixedLegend').textContent(), /R A \/ G/);
-  assert.match(await page.locator('#readFLegend').textContent(), /N Unresolved base/);
+  assert.deepEqual(await page.locator('#readFMixedLegend li').allTextContents(), ['R = A or G', 'H = A, C, or T', 'N = Unknown base']);
+  assert.equal(await page.locator('#readFLegend').textContent(), 'N = Unknown base');
   await page.locator('#readFMixed').getByRole('button', { name: 'View R at FASTA base 1' }).click();
   assert.match(await page.locator('#traceReviewLabel').textContent(), /FASTA base 1 \(R\).*\nOriginal .ab1 base 4/);
   await page.getByRole('button', { name: 'Back to result ↓' }).click();
@@ -1288,7 +1288,7 @@ test('IUPAC information opens beside the input settings and result highlights ha
   assert.equal(await button.evaluate(el => getComputedStyle(el).textDecorationLine), 'none');
   assert.equal(await button.getAttribute('aria-expanded'), 'true');
   assert.equal(await page.locator('#iupac_tooltip').isVisible(), true);
-  assert.match(await page.locator('#iupac_tooltip').textContent(), /A \/ G/);
+  assert.match(await page.locator('#iupac_tooltip').textContent(), /A or G/);
   await button.focus();
   await button.press('Enter');
   assert.equal(await page.locator('#iupac_tooltip').isVisible(), false);
