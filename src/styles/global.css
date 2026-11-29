@@ -818,10 +818,9 @@ input[type="text"].text-primer {
   width:100%;
   height:190px;
   touch-action:none;
-  cursor:grab;
+  cursor:url('../assets/trace-grab.svg') 12 12, grab;
 }
-.trace-wrap canvas:active{cursor:grabbing}
-.trace-wrap canvas.trace-trimming{cursor:crosshair}
+.trace-wrap canvas:active{cursor:url('../assets/trace-grabbing.svg') 12 12, grabbing}
 .trace-trim-status{margin:6px 0 0;font-size:12px}
 .trace-meta{
   margin-top:12px;
@@ -1130,10 +1129,12 @@ pre .amb{
 .fasta-legend[hidden] { display: none; }
 .fasta-legend li span { font-weight: 600; border-radius: 2px; padding: 0 3px; }
 .manual-controls { margin-top: 12px; }
-.manual-controls summary { color: var(--accent); cursor: pointer; font-size: 14px; font-weight: 600; }
+.manual-controls > summary { color: var(--accent); cursor: pointer; font-size: 14px; font-weight: 600; }
 .trace-trim-controls { margin: 0 0 12px; }
 .trace-trim-controls > button, .trace-trim-controls > details { margin-top: 8px; }
 .trace-trim-controls > button:disabled { opacity: .55; cursor: default; }
+.trace-trim-controls > details { padding-left: var(--space-sm); }
+.trace-trim-controls > details > summary { color: var(--muted); cursor: pointer; font-size: 13px; }
 .manual-trim-row { border: 1px solid #dbe4ef; border-radius: 6px; margin: 8px 0; padding: 8px 12px; min-width: 0; }
 .manual-trim-row legend { font-size: 13px; font-weight: 600; }
 .manual-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-top: 8px; }

@@ -1088,7 +1088,6 @@ export function attachTraceViewer({
       if (Boolean(view.originalPositions) === enabled) return;
       view.originalPositions = enabled;
       trimDrag = null;
-      for (const canvas of [canvasF, canvasR]) canvas?.classList?.toggle('trace-trimming', enabled);
       draw();
     },
     setTrimWindows(windows) {
