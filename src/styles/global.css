@@ -793,7 +793,8 @@ input[type="text"].text-primer {
   line-height:1.2;
   color:#374151;
 }
-.trace-controls{display:flex;gap:6px}
+.trace-controls{display:flex;align-items:center;gap:6px}
+.trace-zoom-label{color:var(--muted);font-size:13px;font-weight:600}
 .trace-btn{
   border:1px solid #d7dde6;
   background:var(--card);
