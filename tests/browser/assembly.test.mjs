@@ -631,9 +631,28 @@ test('dragging paired traces uses original reverse positions and resets both reg
   await assemble(page);
   const downloadButton = page.locator('.download-fasta-btn[data-target="strict"]');
   assert.equal(await downloadButton.isEnabled(), true);
+  const reverse = page.locator('#traceCanvasR');
+  const cursor = () => reverse.evaluate(canvas => getComputedStyle(canvas).cursor);
+  const grab = await cursor();
+  assert.match(grab, /^url\(.+\) 12 12, grab$/);
   const manual = page.locator('#manualTrimming > summary');
   await manual.click();
-  await page.locator('#traceCanvasR.trace-trimming').waitFor();
+  await page.getByText('Scroll to zoom, drag to select bases.', { exact: true }).waitFor();
+  assert.equal(await cursor(), grab);
+  const headingStyle = summary => {
+    const { color, fontSize } = getComputedStyle(summary);
+    return { color, fontSize: parseFloat(fontSize) };
+  };
+  const parentStyle = await manual.evaluate(headingStyle);
+  const childStyle = await page.locator('#trimBaseNumbers > summary').evaluate(headingStyle);
+  assert.notEqual(childStyle.color, parentStyle.color);
+  assert.ok(childStyle.fontSize < parentStyle.fontSize);
+  await reverse.scrollIntoViewIfNeeded();
+  const box = await reverse.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  assert.match(await cursor(), /^url\(.+\) 12 12, grabbing$/);
+  await page.mouse.up();
   const rulers = await page.evaluate(() => window.traceRulers);
   for (const key of ['F', 'R']) {
     const canvas = page.locator(`#traceCanvas${key}`);
@@ -649,8 +668,8 @@ test('dragging paired traces uses original reverse positions and resets both reg
   assert.equal(await page.locator('#trimStatusR').isVisible(), false);
   assert.equal(await reset.isDisabled(), true);
   await manual.click();
-  await page.locator('#traceCanvasR.trace-trimming').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('#traceCanvasR').evaluate(el => getComputedStyle(el).cursor), 'grab');
+  await page.getByText('Scroll to zoom, drag to pan.', { exact: true }).waitFor();
+  assert.equal(await cursor(), grab);
 }));
 
 test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {
