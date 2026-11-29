@@ -1156,6 +1156,7 @@ pre .amb{
 .conflict-base > span, .uncalled-base > span, .trace-base > span { box-shadow: none; }
 .conflict-base:hover > span, .uncalled-base:hover > span, .trace-base:hover > span, .conflict-base.is-selected > span, .alignment-marker.is-selected { background: #cfe3ff; color: #174b80; }
 .result-section .manual-base { background: #d9f1e5; color: #115c41; border-radius: 2px; }
+.fasta-selected-base { outline: 2px solid var(--result-accent); outline-offset: 1px; border-radius: 2px; }
 .fasta-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; }
 .fasta-legend[hidden] { display: none; }
 .fasta-legend li span { font-weight: 600; border-radius: 2px; padding: 0 3px; }

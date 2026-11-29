@@ -531,13 +531,23 @@ test('manual consensus edits follow FASTA exports, BLAST, and the selected resul
     configurable: true, value: { writeText: async text => { window.copiedFasta = text; } },
   }));
   await assemble(page);
-  await page.locator('#consensusEditor summary').click();
-  await page.getByLabel('FASTA position').fill('1');
+  const editor = page.locator('#consensusEditor summary');
+  await editor.click();
+  const position = page.getByLabel('FASTA position');
+  const marker = page.locator('#strict .fasta-selected-base');
+  assert.equal(await marker.textContent({ timeout: 5000 }), 'A');
+  await position.fill('2');
+  assert.equal(await marker.textContent({ timeout: 5000 }), 'C');
+  assert.equal(await marker.getAttribute('data-fasta-position'), '2');
+  await position.fill('');
+  assert.equal(await marker.count(), 0);
+  await position.fill('1');
   await page.getByLabel('Use base').selectOption('T');
   await page.getByRole('button', { name: 'Apply base', exact: true }).click();
   const edited = `>demo_consensus_edited\nT${sequence.slice(1)}\n`;
   assert.equal(await page.locator('#strict').textContent(), edited);
   assert.equal(await page.locator('#strict .manual-base').textContent(), 'T');
+  assert.equal(await marker.textContent(), 'T');
   await page.getByRole('button', { name: 'Copy FASTA', exact: true }).click();
   await page.waitForFunction(text => window.copiedFasta === text, edited);
   assert.equal((await download(page, page.getByRole('button', { name: 'Download .fasta', exact: true }))).text, edited);
@@ -547,10 +557,14 @@ test('manual consensus edits follow FASTA exports, BLAST, and the selected resul
   assert.equal(blast.get('QUERY').replaceAll('\r\n', '\n'), edited);
   await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
   assert.equal(await page.locator('#full').textContent(), `>demo_full\n${sequence}\n`);
+  assert.equal(await marker.count(), 0);
   await page.getByRole('tab', { name: 'High confidence', exact: true }).click();
-  await page.locator('#consensusEditor summary').click();
+  await editor.click();
   await page.getByRole('button', { name: 'Restore base', exact: true }).click();
   assert.equal(await page.locator('#strict').textContent(), `>demo_consensus\n${sequence}\n`);
+  assert.equal(await marker.textContent(), 'A');
+  await editor.click();
+  await marker.waitFor({ state: 'detached' });
 }, { width: 390, height: 844 }));
 
 async function recordTraceRulers(page) {
@@ -895,8 +909,24 @@ test('local Flask: each N in the Full Merge FASTA opens the original read positi
   }
   const fasta = await download(page, page.locator('.download-fasta-btn[data-target="full"]'));
   assert.match(fasta.text, /^>Consensus\nTCCTGGAGGAANNNATAGTGAAGCC/);
+  const fullSequence = fasta.text.trimEnd().split('\n').slice(1).join('');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#consensusEditor summary').click();
-  await page.getByLabel('FASTA position').fill('12');
+  const position = page.getByLabel('FASTA position');
+  const marker = page.locator('#full .fasta-selected-base');
+  await position.fill('61');
+  assert.equal(await marker.textContent(), fullSequence[60]);
+  assert.equal(await marker.getAttribute('data-fasta-position'), '61');
+  await position.fill(String(fullSequence.length));
+  assert.equal(await marker.textContent(), fullSequence.at(-1));
+  assert.equal(await marker.evaluate(el => {
+    const glyph = el.getBoundingClientRect();
+    const bounds = el.closest('pre').getBoundingClientRect();
+    return glyph.top >= bounds.top && glyph.bottom <= bounds.bottom;
+  }), true);
+  await position.fill('12');
+  assert.equal(await marker.textContent(), 'N');
+  assert.equal(await page.locator('#full .uncalled-base .fasta-selected-base').count(), 1);
   await page.getByLabel('Use base').selectOption('A');
   await page.getByRole('button', { name: 'Apply base', exact: true }).click();
   await page.getByRole('button', { name: 'Review edited base 12', exact: true }).click();
@@ -905,6 +935,7 @@ test('local Flask: each N in the Full Merge FASTA opens the original read positi
   await page.getByRole('button', { name: 'Restore base', exact: true }).click();
   await page.locator('#qPhred').fill('21');
   assert.equal(await uncalled.first().isDisabled(), true);
+  assert.equal(await marker.count(), 0);
 }));
 
 
