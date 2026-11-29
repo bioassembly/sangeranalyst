@@ -669,11 +669,11 @@ export function attachTraceViewer({
   let trimWindows = {};
   let secPeakThreshold = 33;
   let totalCols = 0;
-  let view = { col: 0, colsPerPx: 1 };
-  let focusOffsets = { F: 0, R: 0 };
-  let trimDrag = null;
   const PX_PER_COL = 20;
   const EDGE_PADDING_COLS = 1;
+  const view = { col: 0, colsPerPx: 1, padding: EDGE_PADDING_COLS };
+  let focusOffsets = { F: 0, R: 0 };
+  let trimDrag = null;
 
   const renderers = {
     F: createReadRenderer(canvasF),
@@ -686,18 +686,10 @@ export function attachTraceViewer({
     return Math.max(wf || wr || 600, 100);
   }
 
-  function edgePadding() {
-    // Leave room for the handles even when a retained window spans the read.
-    const insetPx = 12;
-    return view.originalPositions
-      ? Math.max(EDGE_PADDING_COLS, totalCols * insetPx / (activeWidth() - 2 * insetPx))
-      : EDGE_PADDING_COLS;
-  }
-
   function syncScrollBar() {
     if (!scrollBar) return;
     const spacer = scrollBar.firstElementChild;
-    const padding = edgePadding();
+    const { padding } = view;
     const minCol = -padding;
     const maxCol = Math.max(minCol, totalCols + padding - activeWidth() * view.colsPerPx);
     if (spacer) {
@@ -710,11 +702,17 @@ export function attachTraceViewer({
   }
 
   function fitView() {
-    const readableCols = Math.max(1, Math.floor(activeWidth() / MIN_QUALITY_SPACING_PX));
-    const padding = edgePadding();
+    const width = activeWidth();
+    const readableCols = Math.max(1, Math.floor(width / MIN_QUALITY_SPACING_PX));
+    // In the trimming overview, leave room to reach the handles at either end.
+    const insetPx = 12;
+    const padding = view.originalPositions
+      ? Math.max(EDGE_PADDING_COLS, totalCols * insetPx / (width - 2 * insetPx))
+      : EDGE_PADDING_COLS;
     const span = Math.max(totalCols + padding * 2, 1);
     const initialCols = view.originalPositions ? span : Math.min(40, readableCols, span);
-    view.colsPerPx = initialCols / activeWidth();
+    view.padding = padding;
+    view.colsPerPx = initialCols / width;
     view.col = -padding;
     if (!view.originalPositions && reads.F?.colOf && reads.R?.colOf) {
       const overlapStart = Math.max(reads.F.colOf[0], reads.R.colOf[0]);
@@ -730,7 +728,7 @@ export function attachTraceViewer({
 
   function clampView() {
     const w = activeWidth();
-    const padding = edgePadding();
+    const { padding } = view;
     const minColsPerPx = 0.02; // max ~50 px per base zoom-in
     const maxColsPerPx = Math.max((totalCols + padding * 2) / w, minColsPerPx);
     view.colsPerPx = Math.min(Math.max(view.colsPerPx, minColsPerPx), maxColsPerPx);
@@ -955,7 +953,7 @@ export function attachTraceViewer({
 
   scrollBar?.addEventListener('scroll', () => {
     if (!reads.F && !reads.R) return;
-    view.col = scrollBar.scrollLeft / PX_PER_COL - edgePadding();
+    view.col = scrollBar.scrollLeft / PX_PER_COL - view.padding;
     clampView();
     draw();
   });
@@ -1106,15 +1104,10 @@ export function attachTraceViewer({
     focusPositions,
     clearFocus,
     setTrimMode(open, editable) {
-      const modeChanged = Boolean(view.originalPositions) !== open;
-      if (!modeChanged && Boolean(view.trimEditable) === editable) return;
+      if (Boolean(view.originalPositions) === open && Boolean(view.trimEditable) === editable) return;
       view.originalPositions = open;
       view.trimEditable = editable;
       if (!editable) clearTrimDrag();
-      if (modeChanged) {
-        if (open) fitView();
-        else clampView();
-      }
       draw();
     },
     setTrimWindows(windows) {
