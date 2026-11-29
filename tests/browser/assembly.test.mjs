@@ -383,44 +383,70 @@ test('upload errors keep the backend file-specific explanation', () => withPage(
   assert.equal(await page.getByRole('button', { name: 'Analyze', exact: true }).isEnabled(), true);
 }));
 
-test('one reverse read returns primary and mixed FASTAs on its own tab', () => withPage(async page => {
-  const primary = '>Reverse_Read\nACGTANGTACGTACGTACGT\n';
-  const mixed = '>Reverse_Read_IUPAC\nRCGHANGTACGTACGTACGT\n';
-  const report = primary + '\n# ==== Significant secondary peaks in Reverse Chromatogram:\n# 4  1  A  G  60\n';
+test('single-read mode uses its own upload and keeps both FASTAs', () => withPage(async page => {
+  const primary = '>Single_Read\nACGTANGTACGTACGTACGT\n';
+  const mixed = '>Single_Read_IUPAC\nRCGHANGTACGTACGTACGT\n';
+  const report = primary.replace('>Single_Read', '>Forward_Read') + '\n# ==== Significant secondary peaks in Forward Chromatogram:\n# 4  1  A  G  60\n';
   let submitted = false;
   await page.route(api, route => {
     const multipart = route.request().postData();
-    assert.equal(/name="fileR"/.test(multipart), true);
-    assert.equal(/name="fileF"/.test(multipart), false);
+    assert.match(multipart, /name="fileF"; filename="rev_control\.ab1"/);
+    assert.doesNotMatch(multipart, /name="(?:fileR|primerF|primerR)"/);
     submitted = true;
     return route.fulfill({
-      json: { outputs: { read_reverse: report, read_reverse_iupac: mixed },
-        summary: { trim_r: [3, 23, 25] }, warnings: [] },
+      json: { outputs: { read_forward: report, read_forward_iupac: mixed.replace('>Single_Read', '>Forward_Read') },
+        summary: { trim_f: [3, 23, 25] }, warnings: [] },
       headers: { 'access-control-allow-origin': '*' },
     });
   });
   await page.goto(`${origin}/sangeranalyst/`);
   const analyze = page.getByRole('button', { name: 'Analyze', exact: true });
+  const mode = page.getByRole('switch', { name: 'Analyze a single read' });
+  assert.equal(await mode.count(), 1);
+  assert.equal(await mode.isChecked(), false);
+  assert.equal(await analyze.isDisabled(), true);
+  const forward = page.getByLabel('Forward read (.ab1)', { exact: true });
+  const reverse = page.getByLabel('Reverse read (.ab1)', { exact: true });
+  const primer = page.locator('#primerF-text');
+  const demoFile = name => fileURLToPath(new URL(`../../public/demo/${name}`, import.meta.url));
+  await forward.setInputFiles(demoFile('fwd_control.ab1'));
   assert.equal(await analyze.isDisabled(), true);
   assert.equal(await page.locator('#status').textContent(), '');
-  await page.locator('#fileR').setInputFiles(fileURLToPath(new URL('../../public/demo/rev_control.ab1', import.meta.url)));
-  assert.equal(await page.getByRole('button', { name: /Download trimmed FASTA/ }).count(), 0);
+  await reverse.setInputFiles(demoFile('rev_control.ab1'));
+  await primer.fill('ACGTACGTACGT');
+  assert.equal(await analyze.isEnabled(), true);
+
+  await mode.check();
+  const single = page.getByLabel('Read (.ab1)', { exact: true });
+  assert.equal(await single.isVisible(), true);
+  assert.equal(await analyze.isDisabled(), true);
+  for (const hidden of [forward, reverse, primer, page.locator('#swapReadsBtn')]) {
+    assert.equal(await hidden.isVisible(), false);
+  }
+  await single.setInputFiles(demoFile('rev_control.ab1'));
   await analyze.click();
   await status(page, 'Analysis complete.');
   assert.equal(submitted, true);
-  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Reverse read']);
-  assert.match(await page.locator('#readRDetails').textContent(), /Original read bases 4–23 of 25/);
-  assert.equal(await page.locator('#readR').textContent(), primary);
-  assert.equal(await page.locator('#readRMixed').textContent(), mixed);
-  const primaryDownload = page.locator('.download-fasta-btn[data-target="readR"]');
-  const mixedDownload = page.locator('.download-fasta-btn[data-target="readRMixed"]');
-  assert.deepEqual(await download(page, primaryDownload), { name: 'SangerAnalyst-rev_control-reverse-primary.fasta', text: primary });
-  assert.deepEqual(await download(page, mixedDownload), { name: 'SangerAnalyst-rev_control-reverse-iupac.fasta', text: mixed });
+  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['Single read']);
+  assert.match(await page.locator('#readFDetails').textContent(), /Original read bases 4–23 of 25/);
+  assert.equal(await page.locator('#readF').textContent(), primary);
+  assert.equal(await page.locator('#readFMixed').textContent(), mixed);
+  const primaryDownload = page.locator('.download-fasta-btn[data-target="readF"]');
+  const mixedDownload = page.locator('.download-fasta-btn[data-target="readFMixed"]');
+  assert.deepEqual(await download(page, primaryDownload), { name: 'SangerAnalyst-rev_control-single-read-primary.fasta', text: primary });
+  assert.deepEqual(await download(page, mixedDownload), { name: 'SangerAnalyst-rev_control-single-read-iupac.fasta', text: mixed });
   await page.getByRole('columnheader', { name: 'Read position', exact: true }).waitFor();
-  assert.match(await page.locator('#sharedPeaks tbody').textContent(), /Reverse41AG60%/);
-  assert.doesNotMatch(await page.locator('#sharedPeaks').textContent(), /Forward/);
+  assert.match(await page.locator('#sharedPeaks tbody').textContent(), /Read41AG60%/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  await page.locator('#qPhred').fill('21');
+
+  await mode.uncheck();
+  assert.equal(await single.isVisible(), false);
+  assert.equal(await forward.isVisible(), true);
+  assert.equal(await reverse.isVisible(), true);
+  assert.equal(await forward.evaluate(input => input.files[0].name), 'fwd_control.ab1');
+  assert.equal(await reverse.evaluate(input => input.files[0].name), 'rev_control.ab1');
+  assert.equal(await primer.inputValue(), 'ACGTACGTACGT');
+  assert.equal(await analyze.isEnabled(), true);
   assert.equal(await primaryDownload.isDisabled(), true);
   assert.equal(await mixedDownload.isDisabled(), true);
 }, { width: 390, height: 844 }));

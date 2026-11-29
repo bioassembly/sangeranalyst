@@ -70,6 +70,42 @@ main{
   cursor: pointer;
 }
 
+.read-mode {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-xs);
+  min-height: 32px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.read-mode input {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 12px;
+  background: #64748b;
+  cursor: inherit;
+}
+
+.read-mode input::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+}
+
+.read-mode input:checked { background: var(--accent); }
+.read-mode input:checked::before { transform: translateX(16px); }
+.read-mode input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.read-mode input:disabled { opacity: .6; }
+#pairedReads[hidden], #pairedPrimers[hidden] { display: none; }
+
 .primer-header {
   display: flex;
   justify-content: space-between;
