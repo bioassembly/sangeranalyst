@@ -148,7 +148,7 @@ const readTabs = [
         </div>
         <details id="manualTrimming" class="manual-controls trace-trim-controls" hidden>
           <summary>Manual trimming</summary>
-          <p class="small">Drag across a trace to select the bases to keep. Use the scroll bar to pan.</p>
+          <p class="small">Slide either blue edge to adjust the bases you keep. Zoom in for finer adjustments.</p>
           <button id="resetTrimmingRegions" type="button" class="trace-btn" disabled>Reset Trimming Regions</button>
           <details id="trimBaseNumbers">
             <summary>Enter base numbers</summary>
@@ -166,16 +166,17 @@ const readTabs = [
         </details>
         <div class="trace-body">
           <div class="trace-stack">
-            <div class="trace-row">
-              <div class="trace-label" id="traceLabelF">Forward</div>
-              <div class="trace-wrap"><canvas id="traceCanvasF" height="190"></canvas></div>
-              <p id="trimStatusF" class="small trace-trim-status" role="status" hidden></p>
-            </div>
-            <div class="trace-row">
-              <div class="trace-label" id="traceLabelR">Reverse</div>
-              <div class="trace-wrap"><canvas id="traceCanvasR" height="190"></canvas></div>
-              <p id="trimStatusR" class="small trace-trim-status" role="status" hidden></p>
-            </div>
+            {['F', 'R'].map(key => (
+              <div class="trace-row">
+                <div class="trace-label" id={`traceLabel${key}`}>{key === 'F' ? 'Forward' : 'Reverse'}</div>
+                <div class="trace-wrap">
+                  <canvas id={`traceCanvas${key}`} height="190"></canvas>
+                  <div class="trace-trim-edge" data-trim-edge="start" aria-hidden="true" hidden></div>
+                  <div class="trace-trim-edge" data-trim-edge="end" aria-hidden="true" hidden></div>
+                </div>
+                <p id={`trimStatus${key}`} class="small trace-trim-status" role="status" hidden></p>
+              </div>
+            ))}
             <div class="trace-scroll" id="traceScrollBar" aria-label="Trace position">
               <div class="trace-scroll-spacer"></div>
             </div>
@@ -216,7 +217,7 @@ const readTabs = [
             <li>Base colors: <span class="trace-base-legend"><span style="color:#16a34a">A</span> <span style="color:#2563eb">C</span> <span style="color:#111827">G</span> <span style="color:#dc2626">T</span></span></li>
             <li><span class="trace-peak-symbol">◆</span> Secondary peak</li>
             <li><span class="trace-trim-swatch" aria-hidden="true"></span> Shading marks bases outside the analysis range</li>
-            <li id="traceNavigationHint">Scroll to zoom, drag to pan.</li>
+            <li>Scroll to zoom, drag the trace to pan.</li>
           </ul>
         </div>
       </div>

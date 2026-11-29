@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { computeMottTrimWindow, parseABIF } from '../../src/scripts/traceviewer.js';
 
 const origin = 'http://127.0.0.1:4321';
 const api = 'http://127.0.0.1:8000/process';
@@ -579,16 +580,37 @@ async function dragOnTrace(page, canvas, firstX, lastX) {
   await page.mouse.up();
 }
 
-test('local Flask: dragging a read range updates FASTAs and trace links', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
+function trimEdge(page, canvas, side) {
+  return page.locator('.trace-wrap').filter({ has: canvas }).locator(`[data-trim-edge="${side}"]`);
+}
+
+async function slideTrimEdge(page, canvas, side, delta) {
+  const edge = trimEdge(page, canvas, side);
+  await edge.scrollIntoViewIfNeeded();
+  const box = await edge.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + delta, y, { steps: 4 });
+  await page.mouse.up();
+}
+
+test('local Flask: resizing a trim range updates FASTAs and trace links', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
   await recordTraceRulers(page);
-  await page.goto(`${origin}/sangeranalyst/`);
+  await page.goto(`${origin}/sangeranalyst/`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('switch', { name: 'Single chromatogram' }).check();
   const trace = fileURLToPath(new URL('../../../sangeranalyst-api/tests/fixtures/single_read.ab1', import.meta.url));
   await page.getByLabel('Chromatogram (.ab1)', { exact: true }).setInputFiles(trace);
   await page.locator('#manualTrimming > summary').click();
+  const canvas = page.locator('#traceCanvasF');
+  await trimEdge(page, canvas, 'start').waitFor({ timeout: 5000 });
+  await trimEdge(page, canvas, 'end').waitFor({ timeout: 5000 });
   const ticks = await page.evaluate(() => window.traceRulers.traceCanvasF);
-  const xFor = base => ticks[5] + (base - 5) * (ticks[10] - ticks[5]) / 5;
-  await dragOnTrace(page, page.locator('#traceCanvasF'), xFor(7), xFor(12));
+  const [[near, nearX], [far, farX]] = Object.entries(ticks).map(([pos, x]) => [Number(pos), x]);
+  const spacing = (farX - nearX) / (far - near);
+  await slideTrimEdge(page, canvas, 'start', 3 * spacing);
+  assert.match(await page.locator('#trimStatusF').textContent(), /Keeping bases 7–23 of 25/);
+  await slideTrimEdge(page, canvas, 'end', -11 * spacing);
   assert.match(await page.locator('#trimStatusF').textContent(), /Keeping bases 7–12 of 25/);
   const analyze = page.getByRole('button', { name: 'Analyze', exact: true });
   await analyze.click();
@@ -626,7 +648,7 @@ test('manual ranges require confirmation from the analysis API', () => withPage(
   assert.equal(await page.locator('#results').isVisible(), false);
 }));
 
-test('dragging paired traces uses original reverse positions and resets both regions', () => withPage(async page => {
+test('paired trim edges resize independently in original read coordinates', () => withPage(async page => {
   await recordTraceRulers(page);
   await assemble(page);
   const downloadButton = page.locator('.download-fasta-btn[data-target="strict"]');
@@ -637,7 +659,8 @@ test('dragging paired traces uses original reverse positions and resets both reg
   assert.match(grab, /^url\(.+\) 12 12, grab$/);
   const manual = page.locator('#manualTrimming > summary');
   await manual.click();
-  await page.getByText('Scroll to zoom, drag to select bases.', { exact: true }).waitFor();
+  await trimEdge(page, reverse, 'start').waitFor();
+  await trimEdge(page, reverse, 'end').waitFor();
   assert.equal(await cursor(), grab);
   const headingStyle = summary => {
     const { color, fontSize } = getComputedStyle(summary);
@@ -647,19 +670,34 @@ test('dragging paired traces uses original reverse positions and resets both reg
   const childStyle = await page.locator('#trimBaseNumbers > summary').evaluate(headingStyle);
   assert.notEqual(childStyle.color, parentStyle.color);
   assert.ok(childStyle.fontSize < parentStyle.fontSize);
-  await reverse.scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
   const box = await reverse.boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  assert.match(await cursor(), /^url\(.+\) 12 12, grabbing$/);
-  await page.mouse.up();
+  const scroll = page.locator('#traceScrollBar');
+  const beforePan = await scroll.evaluate(el => el.scrollLeft);
+  await dragOnTrace(page, reverse, box.width / 2 + 25, box.width / 2 - 25);
+  assert.notEqual(await scroll.evaluate(el => el.scrollLeft), beforePan);
+  assert.equal(await page.locator('#trimStatusR').isVisible(), false);
+  assert.equal(await downloadButton.isEnabled(), true);
+  await page.getByRole('button', { name: 'Reset view' }).click();
   const rulers = await page.evaluate(() => window.traceRulers);
-  for (const key of ['F', 'R']) {
+  for (const [key, filename] of [['F', 'fwd_control.ab1'], ['R', 'rev_control.ab1']]) {
     const canvas = page.locator(`#traceCanvas${key}`);
-    const [[first, firstX], [last, lastX]] = Object.entries(rulers[`traceCanvas${key}`]);
+    const [firstX, lastX] = Object.values(rulers[`traceCanvas${key}`]);
     if (key === 'R') assert.ok(firstX > lastX, 'Reverse-complemented trace runs in descending original base order');
-    await dragOnTrace(page, canvas, firstX, lastX);
-    assert.match(await page.locator(`#trimStatus${key}`).textContent(), new RegExp(`Keeping bases ${first}–${last}`));
+    const file = await readFile(new URL(`../../public/demo/${filename}`, import.meta.url));
+    const [start, end] = computeMottTrimWindow(parseABIF(Uint8Array.from(file).buffer).qual);
+    const edge = trimEdge(page, canvas, 'start');
+    assert.match(await edge.evaluate(el => getComputedStyle(el).cursor), /^url\(.+\) 12 12, ew-resize$/);
+    await slideTrimEdge(page, canvas, 'start', 35);
+    const text = await page.locator(`#trimStatus${key}`).textContent();
+    const [, first, last] = text.match(/Keeping bases (\d+)–(\d+)/);
+    if (key === 'R') {
+      assert.equal(Number(first), start + 1);
+      assert.ok(Number(last) < end);
+    } else {
+      assert.ok(Number(first) > start + 1);
+      assert.equal(Number(last), end);
+    }
   }
   assert.equal(await downloadButton.isDisabled(), true);
   const reset = page.getByRole('button', { name: 'Reset Trimming Regions', exact: true });
@@ -668,7 +706,7 @@ test('dragging paired traces uses original reverse positions and resets both reg
   assert.equal(await page.locator('#trimStatusR').isVisible(), false);
   assert.equal(await reset.isDisabled(), true);
   await manual.click();
-  await page.getByText('Scroll to zoom, drag to pan.', { exact: true }).waitFor();
+  await trimEdge(page, reverse, 'start').waitFor({ state: 'hidden' });
   assert.equal(await cursor(), grab);
 }));
 
