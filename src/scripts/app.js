@@ -614,11 +614,57 @@ function editContext() {
   return { position, automatic: seq[position - 1], site };
 }
 
+function markFastaPosition(id, position) {
+  if (!id) return;
+  const fasta = document.getElementById(id);
+  const previous = fasta.querySelector('.fasta-selected-base');
+  if (previous?.dataset.fastaPosition === String(position)) return;
+  if (previous) {
+    const parent = previous.parentNode;
+    previous.replaceWith(previous.textContent);
+    parent.normalize();
+  }
+  if (!position) return;
+
+  // Count bases across FASTA lines, skipping the header and line breaks.
+  const text = fasta.textContent;
+  let offset = text.indexOf('\n') + 1;
+  for (let base = 1; offset < text.length; offset++) {
+    if (text[offset] === '\n') continue;
+    if (base === position) break;
+    base++;
+  }
+
+  // Mark the rendered letter in place so its trace button stays intact.
+  const walker = document.createTreeWalker(fasta, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (offset >= node.length) {
+      offset -= node.length;
+      continue;
+    }
+    const mark = document.createElement('span');
+    mark.className = 'fasta-selected-base';
+    mark.dataset.fastaPosition = String(position);
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + 1);
+    range.surroundContents(mark);
+
+    const { top, bottom } = mark.getBoundingClientRect();
+    const bounds = fasta.getBoundingClientRect();
+    if (top < bounds.top + 4 || bottom > bounds.bottom - 4) {
+      fasta.scrollTop += (top + bottom - bounds.top - bounds.bottom) / 2;
+    }
+    return;
+  }
+}
+
 function updateBaseEditor() {
   const context = editContext();
   const edits = manualEdits.get(editorOutput);
   const active = Boolean(editorOutput && !busy && runState.isFresh());
   const edited = edits?.get(context?.position);
+  markFastaPosition(editorOutput, active && consensusEditor.open ? context?.position : null);
   editPosition.disabled = !active;
   editValue.disabled = !active || !context;
   document.getElementById('applyBaseEdit').disabled = !active || !context;
@@ -645,6 +691,7 @@ function showBaseEditor(id) {
   const next = available ? id : null;
   if (next && editorOutput === next) return;
   if (editorOutput !== next) {
+    markFastaPosition(editorOutput);
     editorOutput = next;
     consensusEditor.open = false;
     editPosition.value = '1';
@@ -668,6 +715,10 @@ function saveBaseEdit(base) {
 }
 
 editPosition.addEventListener('input', updateBaseEditor);
+consensusEditor.addEventListener('toggle', () => {
+  const position = consensusEditor.open && !busy && runState.isFresh() ? editContext()?.position : null;
+  markFastaPosition(editorOutput, position);
+});
 editForm.addEventListener('submit', event => {
   event.preventDefault();
   saveBaseEdit(editValue.value);
