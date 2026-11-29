@@ -1068,7 +1068,12 @@ function renderResults(result) {
   primerStatus.textContent = notice;
   primerStatus.hidden = !notice;
   const banner = document.getElementById('server-warn');
-  banner.textContent = displayAnalysisWarnings(result.warnings).join('\n');
+  banner.replaceChildren(...displayAnalysisWarnings(result.warnings).map(warning => {
+    const block = document.createElement('div');
+    block.className = 'server-warn';
+    block.textContent = warning;
+    return block;
+  }));
   banner.hidden = result.warnings.length === 0;
   document.getElementById('staleResultNotice').hidden = true;
   resultsBox.dataset.stale = 'false';

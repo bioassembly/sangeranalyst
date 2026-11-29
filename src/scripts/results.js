@@ -110,8 +110,8 @@ export function assemblyOutputView(model, key) {
 }
 
 export function displayAnalysisWarnings(warnings) {
-  return warnings.map(warning => /^\s*(?:WARNING:\s*)?No statistically significant overlap found between Forward and Reverse reads\b/i.test(warning)
-    ? 'WARNING: No high-confidence consensus sequence could be made. Please verify both reads are from the same amplicon.'
+  return warnings.map(warning => /^\s*(?:WARNING:\s*)?(?:Overlap validation failed|No statistically significant overlap found between Forward and Reverse reads)\b/i.test(warning)
+    ? 'WARNING: Overlap validation failed.'
     : warning);
 }
 

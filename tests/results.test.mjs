@@ -411,15 +411,16 @@ test('alignment metric cards retain report denominators and safely handle legacy
   assert.doesNotMatch(renderAlignmentStats({ identity: '<img src=x>' }), /<img/);
 });
 
-test('only the statistical overlap warning is simplified for display', () => {
+test('current and legacy overlap validation warnings are shortened for display', () => {
   const warnings = [
     'WARNING: No statistically significant overlap found between Forward and Reverse reads (candidate overlap 15 bp, 8 matches) — High Confidence Consensus is empty; verify both files come from the same amplicon.',
+    'WARNING: Overlap validation failed. At least 20 informative positions are required.',
     'WARNING: Forward and reverse reads do not overlap after quality trimming — High Confidence Consensus is empty, and Full Merge joins non-overlapping reads.',
     'Review mixed bases before use.',
   ];
   assert.deepEqual(displayAnalysisWarnings(warnings), [
-    'WARNING: No high-confidence consensus sequence could be made. Please verify both reads are from the same amplicon.',
-    warnings[1], warnings[2],
+    'WARNING: Overlap validation failed.', 'WARNING: Overlap validation failed.',
+    warnings[2], warnings[3],
   ]);
   assert.match(warnings[0], /candidate overlap 15 bp/);
 });

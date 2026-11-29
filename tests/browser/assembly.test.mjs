@@ -364,7 +364,9 @@ test('empty consensus and clipboard failure are explained visibly', () => withPa
   await assemble(page, { outputs: { consensus_strict: `>empty\n\n# ${warning}\n`, consensus_full: report }, warnings: [warning, 'Review mixed bases.'] });
   assert.equal(await page.locator('#strict').isVisible(), true);
   assert.equal(await page.locator('#strict').textContent(), 'No high-confidence consensus sequence could be made.');
-  assert.equal(await page.locator('#server-warn').textContent(), 'WARNING: No high-confidence consensus sequence could be made. Please verify both reads are from the same amplicon.\nReview mixed bases.');
+  assert.deepEqual(await page.locator('#server-warn > .server-warn').allTextContents(), [
+    'WARNING: Overlap validation failed.', 'Review mixed bases.',
+  ]);
   const raw = await download(page, page.locator('.download-btn[data-target="strict"]'));
   assert.match(raw.text, /candidate overlap 15 bp/);
   assert.equal(await page.locator('.copy-fasta-btn[data-target="strict"]').isDisabled(), true);
@@ -757,7 +759,7 @@ test('rejected joins stay exportable with warnings in maps and reports', () => w
         consensus_strict: { span: null }, primer_trim: { span: [1, 7] } },
     } },
   });
-  assert.match(await page.locator('#server-warn').textContent(), /candidate assembly/);
+  assert.equal(await page.locator('#server-warn > .server-warn').textContent(), 'WARNING: Overlap validation failed.');
   assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isDisabled(), true);
   for (const [key, tab, expected, map] of [['full', 'Full merge', full, '#fullReadCoverage'],
     ['primerTrim', 'Primer trimmed', primer, '#primerBindingResults']]) {
@@ -771,7 +773,7 @@ test('rejected joins stay exportable with warnings in maps and reports', () => w
     assert.equal(await page.evaluate(() => window.copiedFasta), expected);
     const fields = await openBlastQuery(page, page.locator(`.blast-btn[data-target="${key}"][data-program="blastn"]`));
     assert.equal(fields.get('QUERY').replaceAll('\r\n', '\n'), expected);
-    assert.match((await download(page, page.locator(`.download-btn[data-target="${key}"]`))).text, /Overlap validation failed/);
+    assert.ok((await download(page, page.locator(`.download-btn[data-target="${key}"]`))).text.includes(warning));
   }
 }));
 
