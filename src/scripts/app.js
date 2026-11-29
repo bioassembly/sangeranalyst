@@ -918,7 +918,7 @@ function getSampleSlug(id) {
 
 const copyTimers = new WeakMap();
 
-async function flashCopied(btn, text) {
+async function flashCopied(btn, text, onCopyError) {
   const original = btn.dataset.origHtml || btn.innerHTML;
   btn.dataset.origHtml = original;
   try {
@@ -930,8 +930,20 @@ async function flashCopied(btn, text) {
       btn.innerHTML = original;
       copyTimers.delete(btn);
     }, 1200));
-  } catch { setStatus('Could not copy to the clipboard. Use Download FASTA or Download Report instead.', true); }
+  } catch {
+    if (onCopyError) onCopyError();
+    else setStatus('Could not copy to the clipboard. Use Download FASTA or Download Report instead.', true);
+  }
 }
+
+const citationCopyStatus = document.getElementById('citationCopyStatus');
+document.querySelectorAll('[data-copy-citation]').forEach(button => button.addEventListener('click', () => {
+  const citation = document.getElementById(button.dataset.copyCitation).textContent.trim();
+  citationCopyStatus.textContent = '';
+  flashCopied(button, citation, () => {
+    citationCopyStatus.textContent = 'Select and copy the citation text on this page.';
+  });
+}));
 
 function triggerTextDownload(content, filename) {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));

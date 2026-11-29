@@ -2,6 +2,12 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 
 const b = import.meta.env.BASE_URL.replace(/\/$/, '');
+const citationUrl = 'https://bioassembly.github.io/sangeranalyst/';
+const bibtexCitation = `@software{bioassembly_sangeranalyst,
+  author = {{Bioassembly}},
+  title = {{SangerAnalyst}},
+  url = {${citationUrl}}
+}`;
 const baseCodes = [
   ['R', 'A / G'], ['Y', 'C / T'], ['S', 'G / C'], ['W', 'A / T'],
   ['K', 'G / T'], ['M', 'A / C'], ['B', 'C / G / T'],
@@ -496,6 +502,17 @@ const readTabs = [
         </details>
       </div>
     </div>
+    <section class="how" id="citation" aria-labelledby="citationTitle" tabindex="-1">
+      <h3 id="citationTitle">Cite SangerAnalyst</h3>
+      <p id="citationApa" class="small citation-text">Bioassembly. (n.d.). <cite>SangerAnalyst</cite> [Computer software]. <a href={citationUrl}>{citationUrl}</a></p>
+      <button class="secondary" type="button" data-copy-citation="citationApa">Copy citation</button>
+      <details class="citation-bibtex">
+        <summary>BibTeX</summary>
+        <pre id="citationBibtex"><code>{bibtexCitation}</code></pre>
+        <button class="secondary" type="button" data-copy-citation="citationBibtex">Copy BibTeX</button>
+      </details>
+      <div id="citationCopyStatus" class="small" role="status"></div>
+    </section>
   </main>
 
   <footer>
@@ -503,6 +520,7 @@ const readTabs = [
       <a class="linkish" href="https://www.linkedin.com/in/shiddharta-arya-anggoro-cen-8b3931317/" target="_blank" rel="noopener noreferrer">Shiddharta Arya Anggoro Cen</a>
     </div>
     <div class="footer-links">
+      <a class="linkish" href="#citation">Cite SangerAnalyst</a>
       <a class="linkish" id="reportLink">🧬 Report Problems</a>
       <a class="linkish" id="supportLink">☕ Be Supporter!</a>
     </div>

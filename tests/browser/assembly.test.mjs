@@ -373,6 +373,36 @@ test('empty consensus and clipboard failure are explained visibly', () => withPa
   assert.match(await page.locator('#status').textContent(), /Download/);
 }));
 
+test('the website citation can be read and copied from the footer link', () => withPage(async page => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async text => {
+      if (window.denyCopy) throw new Error('denied');
+      window.copiedCitation = text;
+    } },
+  }));
+  await page.goto(`${origin}/sangeranalyst/`);
+  const link = page.getByRole('link', { name: 'Cite SangerAnalyst', exact: true });
+  assert.equal(await link.count(), 1);
+  await link.click();
+  assert.equal(new URL(page.url()).hash, '#citation');
+  const citation = page.getByRole('region', { name: 'Cite SangerAnalyst' });
+  const apa = 'Bioassembly. (n.d.). SangerAnalyst [Computer software]. https://bioassembly.github.io/sangeranalyst/';
+  assert.equal(await citation.locator('#citationApa').textContent(), apa);
+  await citation.getByRole('button', { name: 'Copy citation', exact: true }).click();
+  await page.waitForFunction(apa => window.copiedCitation === apa, apa);
+
+  await citation.locator('summary').click();
+  const bibtex = await citation.locator('#citationBibtex').textContent();
+  assert.match(bibtex, /^@software\{bioassembly_sangeranalyst,\n  author = \{\{Bioassembly\}\},/);
+  await citation.getByRole('button', { name: 'Copy BibTeX', exact: true }).click();
+  await page.waitForFunction(bibtex => window.copiedCitation === bibtex, bibtex);
+  await page.evaluate(() => { window.denyCopy = true; });
+  await citation.getByRole('button', { name: 'Copy citation', exact: true }).click();
+  assert.match(await citation.getByRole('status').textContent(), /Select and copy the citation/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+}, { width: 320, height: 740 }));
+
 test('upload errors keep the backend file-specific explanation', () => withPage(async page => {
   const message = 'The forward chromatogram must be no larger than 5 MB.';
   await page.route(api, route => route.fulfill({ status: 413, json: {error: message, field: 'fileF'},
