@@ -4,6 +4,11 @@ const READ_ROW = /^(forward|reverse(?:_rc)?)(\s+\d+\s+)([ACGTNRYKMSWBDHV-]+)(\s+
 const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EMPTY_ALIGNMENT = { text: '', identity: '', gaps: '' };
 
+function spanBounds(span, length) {
+  return Array.isArray(span) && span.length === 2 && span.every(Number.isSafeInteger)
+    && span[0] >= 0 && span[0] < span[1] && span[1] <= length ? { start: span[0], end: span[1] } : null;
+}
+
 // Walk the gapped alignment in order using the server's original-read trim span.
 function originalReadPosition(row, trim, reversed = false) {
   if (!Array.isArray(trim) || trim.length !== 3 || !trim.every(Number.isSafeInteger)) return () => null;
@@ -44,8 +49,7 @@ export function readAssemblyAlignment(summary, outputs) {
   const row = value => typeof value === 'string' && value.length === length && /^[ACGTNRYKMSWBDHV-]*$/.test(value);
   if (!row(forward) || !row(reverse)) return null;
 
-  const bounds = span => Array.isArray(span) && span.length === 2 && span.every(Number.isSafeInteger)
-    && span[0] >= 0 && span[0] < span[1] && span[1] <= length ? { start: span[0], end: span[1] } : null;
+  const bounds = span => spanBounds(span, length);
   const views = {};
   for (const key of ['consensus_full', 'consensus_strict', 'primer_trim']) {
     const view = alignment.outputs?.[key];
@@ -241,12 +245,12 @@ function mapAnnotations(forward, reverse, sequence) {
   return marks;
 }
 
-function renderSequenceMap(rows, length, label, selection = null) {
+function renderSequenceMap(rows, length, label, selection = null, { coordinates = 'Full merge', keptLabel = 'Used for consensus' } = {}) {
   const style = (start, end) => `left:${100 * start / length}%;width:${100 * (end - start) / length}%`;
-  const hasConsensus = rows.some(row => row.className === 'primer-retained');
+  const hasRetained = rows.some(row => row.className === 'primer-retained');
   const excluded = selection ? [[0, selection.start], [selection.end, length]] : [[0, length]];
   const shading = excluded.filter(([start, end]) => end > start).map(([start, end]) => `<span class="map-excluded" style="${style(start, end)}"></span>`).join('');
-  const boundaries = hasConsensus ? `<div class="map-boundaries" aria-hidden="true">${shading}${selection ? `<span class="map-selected" style="${style(selection.start, selection.end)}"></span>` : ''}</div>` : '';
+  const boundaries = hasRetained ? `<div class="map-boundaries" aria-hidden="true">${shading}${selection ? `<span class="map-selected" style="${style(selection.start, selection.end)}"></span>` : ''}</div>` : '';
   const tracks = rows.map(row => {
     const marks = (row.marks || []).filter(mark => mark.start === mark.end
       ? mark.start >= row.start && mark.start <= row.end
@@ -255,14 +259,14 @@ function renderSequenceMap(rows, length, label, selection = null) {
       const name = mark.type === 'mixed' ? 'Mixed base' : mark.type === 'uncalled' ? 'Uncalled base' : mark.type === 'gap' ? 'Gap' : 'Mismatch';
       const location = start === end ? `between ${start} and ${start + 1}` : `${start + 1}${end > start + 1 ? '–' + end : ''}`;
       const boundary = start === end ? ' map-boundary-gap' : '';
-      return `<span class="map-site map-${mark.type}${boundary}" style="${style(start, end)}" title="${name}: Full merge ${location}"></span>`;
+      return `<span class="map-site map-${mark.type}${boundary}" style="${style(start, end)}" title="${name}: ${coordinates} ${location}"></span>`;
     }).join('');
     const range = row.end > row.start ? `${row.start + 1}–${row.end}` : 'None';
     const track = row.end > row.start ? `<span class="primer-map-segment ${row.className}" style="${style(row.start, row.end)}"></span>${marks}` : '';
     return `<div class="primer-map-row"><span>${row.label}</span><span class="primer-map-track">${track}</span><span>${range}</span></div>`;
   }).join('');
   const primerKey = rows.some(row => row.className === 'primer-binding') ? '<span><i class="primer-binding"></i>Primer</span>' : '';
-  const trimKey = hasConsensus ? '<span><i class="map-used"></i>Used for consensus</span><span><i class="map-not-used"></i>Not used</span>' : '';
+  const trimKey = hasRetained ? `<span><i class="map-used"></i>${keptLabel}</span><span><i class="map-not-used"></i>Not used</span>` : '';
   const legend = `<div class="map-key" aria-label="Coverage map legend">${trimKey}${primerKey}<span><i class="map-mismatch"></i>Mismatch</span><span><i class="map-mixed"></i>Mixed base</span><span><i class="map-gap"></i>Gap</span><span aria-label="Uncalled bases"><i class="map-uncalled"></i><code class="map-n-key">NNNN</code></span></div>`;
   return `<div class="primer-map" role="group" aria-label="${label}"><div class="sequence-map-body">${tracks}${boundaries}</div><div class="primer-map-axis"><span>${length} bp</span></div>${legend}</div>`;
 }
@@ -300,6 +304,55 @@ export function renderReadCoverageHtml(report, strictReport, model, overlapPasse
   return renderSequenceMap(coverage, length, 'Read coverage on Full merge', rejected ? null : bounds) + note + coverageNotices(model, key, overlapPassed);
 }
 
+function primerSiteRow(direction, bounds, reverseComplemented) {
+  return { direction, ...bounds, reverseComplemented, className: 'primer-binding',
+    label: `Primer ${direction[0]} ${reverseComplemented ? '←' : '→'}` };
+}
+
+function primerSiteDetails(site, lines, referenceId, referenceLabel) {
+  const primerId = `primer_${site.direction[0].toLowerCase()}${site.reverseComplemented ? '_rc' : ''}`;
+  const primerLabel = `Primer ${site.direction[0]}${site.reverseComplemented ? ' RC' : ''}`;
+  const classes = { gap: 'aln-gap', mismatch: 'aln-mismatch', uncalled: 'uncalled', mixed: 'amb' };
+  const blocks = [];
+  const marks = [];
+  for (let i = 0; i < lines.length - 2; i++) {
+    const reference = lines[i].match(/^(consensus|read)\s+(\d+)\s+([ACGTNRYKMSWBDHV-]+)\s+(\d+)\s*$/i);
+    const primer = lines[i + 2].match(/^(primer_[fr](?:_rc)?)\s+(\d+)\s+([ACGTNRYKMSWBDHV-]+)\s+(\d+)\s*$/i);
+    if (reference?.[1].toLowerCase() !== referenceId || primer?.[1] !== primerId
+      || reference[3].length !== primer[3].length || !/^[\s|.:]*$/.test(lines[i + 1])) continue;
+    const baseOffset = lines[i].indexOf(reference[3]);
+    const markers = lines[i + 1].slice(baseOffset).padEnd(reference[3].length, ' ');
+    const types = [...reference[3]].map((base, column) => {
+      const opposite = primer[3][column];
+      return base === '-' || opposite === '-' ? 'gap' : base === 'N' ? 'uncalled' : markers[column] !== '|' ? 'mismatch'
+        : /[RYKMSWBDHV]/.test(base) ? 'mixed' : '';
+    });
+    const referenceStart = site.start + Number(reference[2]);
+    let position = referenceStart - 1;
+    for (const [column, type] of types.entries()) {
+      const end = position + Number(reference[3][column] !== '-');
+      const last = marks.at(-1);
+      if (type && (last?.start !== position || last.end !== end)) marks.push({ start: position, end, type });
+      position = end;
+    }
+    const decorate = sequence => [...sequence].map((base, column) => {
+      const className = classes[types[column]];
+      return className ? `<span class="${className}">${escapeHtml(base)}</span>` : escapeHtml(base);
+    }).join('');
+    const row = (label, start, bases, end) => `${label.padEnd(12)} ${String(start).padStart(7)} ${bases} ${end}`;
+    blocks.push([
+      row(referenceLabel, referenceStart, decorate(reference[3]), site.start + Number(reference[4])),
+      ' '.repeat(21) + escapeHtml(markers),
+      row(primerLabel, primer[2], decorate(primer[3]), primer[4]),
+    ].join('\n'));
+    i += 2;
+  }
+  const alignment = blocks.length
+    ? `<pre class="alignment-output" tabindex="0" aria-label="${site.direction} primer alignment">${blocks.join('\n\n')}</pre>`
+    : '<p class="small">The server did not include a base alignment for this site.</p>';
+  return { marks, html: `<div class="primer-site"><h5>${site.direction} primer <span>${site.start + 1}–${site.end}</span></h5>${alignment}</div>` };
+}
+
 // Use server anchors and gapped alignments; never re-align primers in the browser.
 export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPassed = model?.overlapPassed) {
   const source = String(report || '');
@@ -315,10 +368,7 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
     if (start < 1 || end < start || end > full.length) return [];
     return [{ direction, start, end }];
   });
-  const primerRows = sites.map(({ direction, start, end }) => ({
-    direction, start: start - 1, end, className: 'primer-binding', marks: [],
-    label: `Primer ${direction === 'Forward' ? 'F →' : 'R ←'}`,
-  }));
+  const primerRows = sites.map(({ direction, start, end }) => primerSiteRow(direction, { start: start - 1, end }, direction === 'Reverse'));
   const span = model ? model.views.primer_trim.bounds : primerTrimBounds(report, fullReport);
   const bounds = span?.start === 0 && span.end === full.length ? null : span;
   if (!primerRows.length && !bounds) return '<p class="small primer-map-note">No primer binding sites to display.</p>';
@@ -331,45 +381,13 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
     if (sequence.length === full.length && start >= 0) reads.push({ label, read, sequence, start, end: sequence.replace(/-+$/, '').length, className, marks: annotations[read] });
   }
   const rejected = overlapPassed === false;
-  const details = sites.map((site, index) => {
+  const details = primerRows.map(site => {
     const heading = site.direction === 'Forward' ? '# Primer Forward Alignment' : '# Primer Reverse Alignment';
     const section = source.slice(source.indexOf(heading) + heading.length).split(/# Primer (?:Forward|Reverse) Alignment|# No significant secondary|# ==== Significant secondary/)[0];
     const lines = source.includes(heading) ? section.split(/\r?\n/) : [];
-    const blocks = [];
-    const primerRow = primerRows[index];
-    for (let i = 0; i < lines.length - 2; i++) {
-      const consensus = lines[i].match(/^consensus\s+(\d+)\s+([ACGTNRYKMSWBDHV-]+)\s+(\d+)\s*$/i);
-      const primer = lines[i + 2].match(/^(primer_f|primer_r_rc)\s+(\d+)\s+([ACGTNRYKMSWBDHV-]+)\s+(\d+)\s*$/i);
-      if (!consensus || !primer || consensus[2].length !== primer[3].length || !/^[\s|.:]*$/.test(lines[i + 1])) continue;
-      if (primer[1] !== (site.direction === 'Forward' ? 'primer_f' : 'primer_r_rc')) continue;
-      const baseOffset = lines[i].indexOf(consensus[2]);
-      const markers = lines[i + 1].slice(baseOffset).padEnd(consensus[2].length, ' ');
-      const types = [...consensus[2]].map((base, column) => {
-        const opposite = primer[3][column];
-        return base === '-' || opposite === '-' ? 'gap' : base === 'N' ? 'uncalled' : markers[column] !== '|' ? 'mismatch'
-          : /[RYKMSWBDHV]/.test(base) ? 'mixed' : '';
-      });
-      let position = site.start + Number(consensus[1]) - 2;
-      for (const [column, type] of types.entries()) {
-        const end = position + Number(consensus[2][column] !== '-');
-        const last = primerRow.marks.at(-1);
-        if (type && (last?.start !== position || last.end !== end)) primerRow.marks.push({ start: position, end, type });
-        position = end;
-      }
-      const classes = { gap: 'aln-gap', mismatch: 'aln-mismatch', uncalled: 'uncalled', mixed: 'amb' };
-      const decorate = sequence => [...sequence].map((base, column) => {
-        const className = classes[types[column]];
-        return className ? `<span class="${className}">${escapeHtml(base)}</span>` : escapeHtml(base);
-      }).join('');
-      const row = (label, start, bases, end) => `${label.padEnd(12)} ${String(start).padStart(7)} ${bases} ${end}`;
-      blocks.push([
-        row('Full merge', site.start + Number(consensus[1]) - 1, decorate(consensus[2]), site.start + Number(consensus[3]) - 1),
-        ' '.repeat(21) + escapeHtml(markers),
-        row(site.direction === 'Forward' ? 'Primer F' : 'Primer R RC', primer[2], decorate(primer[3]), primer[4]),
-      ].join('\n'));
-      i += 2;
-    }
-    return `<div class="primer-site"><h5>${site.direction} primer <span>${site.start}–${site.end}</span></h5>${blocks.length ? `<pre class="alignment-output" tabindex="0" aria-label="${site.direction} primer alignment">${blocks.join('\n\n')}</pre>` : '<p class="small">The server did not include a base alignment for this site.</p>'}</div>`;
+    const { marks, html } = primerSiteDetails(site, lines, 'consensus', 'Full merge');
+    site.marks = marks;
+    return html;
   }).join('');
   // Place primers beside the read covering the binding site. If both cover it
   // equally, use the opposite template strand (F primer on reverse, R on forward).
@@ -388,6 +406,39 @@ export function renderPrimerAlignmentHtml(report, fullReport, model, overlapPass
   const reverseNote = primerRows.some(row => row.direction === 'Reverse') ? ' The reverse primer is reverse-complemented for comparison.' : '';
   return `<p class="small primer-map-note">Binding positions are shown on the Full merge sequence.${reverseNote}</p>`
     + map + coverageNotices(model, 'primer_trim', overlapPassed) + details;
+}
+
+export function renderReadPrimerAlignmentHtml(report, readWindow, keptWindow, primerSites) {
+  if (!Array.isArray(readWindow) || readWindow.length !== 3 || !Array.isArray(keptWindow) || keptWindow.length !== 3) return '';
+  const length = readWindow[2];
+  if (!Number.isSafeInteger(length) || keptWindow[2] !== length) return '';
+  const read = spanBounds(readWindow.slice(0, 2), length);
+  const kept = spanBounds(keptWindow.slice(0, 2), length);
+  if (!read || !kept || kept.start < read.start || kept.end > read.end) return '';
+
+  const primers = ['Forward', 'Reverse'].flatMap(direction => {
+    const site = primerSites?.[direction.toLowerCase()];
+    const bounds = spanBounds(site?.span, length);
+    if (!bounds || bounds.start < read.start || bounds.end > read.end) return [];
+    const reverseComplemented = site.reverse_complemented;
+    const matchesTrim = reverseComplemented === true ? bounds.start === kept.end
+      : reverseComplemented === false && bounds.end === kept.start;
+    return matchesTrim ? [primerSiteRow(direction, bounds, reverseComplemented)] : [];
+  }).sort((a, b) => a.start - b.start);
+  if (!primers.length) return '';
+
+  const lines = String(report || '').split(/\r?\n/);
+  const details = primers.map(site => {
+    const { marks, html } = primerSiteDetails(site, lines, 'read', 'Read');
+    site.marks = marks;
+    return html;
+  }).join('');
+  const rows = [{ label: 'Read', ...read, className: 'read-forward' }, ...primers,
+    { label: 'Trimmed', ...kept, className: 'primer-retained' }];
+  const map = renderSequenceMap(rows, length, 'Primer binding sites on the original chromatogram', kept,
+    { coordinates: 'Read', keptLabel: 'Kept bases' });
+  const reverseNote = primers.some(site => site.reverseComplemented) ? ' RC means reverse complement.' : '';
+  return `<p class="small primer-map-note">Positions refer to the original chromatogram.${reverseNote}</p>` + map + details;
 }
 
 function conflictButton(markup, site, index) {

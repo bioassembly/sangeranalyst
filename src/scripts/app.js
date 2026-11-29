@@ -12,7 +12,7 @@ import {
   normalizePrimer,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
-import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
+import { readAssemblyAlignment, assemblyOutputView, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
 
 const runState = createRunState();
 let busy = false;
@@ -722,6 +722,7 @@ function renderResults(result) {
   document.getElementById('readFTitle').textContent = forwardLabel;
   const repeatsFullMerge = primerTrimRepeatsFullMerge(outputs);
   primerTrimOutput.hidden = repeatsFullMerge;
+  document.getElementById('primerTrimReadAlignment').hidden = repeatsFullMerge;
   for (const id of ['strict', 'full', 'primerTrim']) {
     if (outputs[OUTPUT_KEYS[id]] && (id !== 'primerTrim' || !repeatsFullMerge)) renderOutput(id, result);
   }
@@ -741,6 +742,10 @@ function renderResults(result) {
   document.getElementById('peakThreshold').textContent = `Secondary peak threshold: ${result.request.settings.secondary_peak_threshold}% of the primary peak height.`;
   primerBindingResults.innerHTML = result.outputs.primer_trim
     ? renderPrimerAlignmentHtml(outputs.primer_trim, outputs.consensus_full, alignment, overlapPassed) : '';
+  const readBinding = renderReadPrimerAlignmentHtml(outputs.read_primer_trim,
+    result.readWindows.forward, result.readWindows.primerTrim, result.readPrimerSites);
+  document.getElementById('readPrimerBindingResults').innerHTML = readBinding;
+  document.getElementById('readPrimerBindings').hidden = !readBinding;
   for (const tab of resultTabs) tab.hidden = !outputs[OUTPUT_KEYS[tab.dataset.output]];
   selectResultTab(resultTabs.find(tab => !tab.hidden)?.dataset.output);
   const primerStatus = document.getElementById('primerOutcome');
@@ -782,6 +787,7 @@ async function submitAnalysis(request, requestId) {
       orientation: data.summary?.orientation || null,
       overlapPassed: data.summary?.overlap_passed,
       readWindows: { forward: data.summary?.trim_f, reverse: data.summary?.trim_r, primerTrim: data.summary?.trim_read_primer },
+      readPrimerSites: data.summary?.read_primer_sites,
       alignment,
     })) return false;
     traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);

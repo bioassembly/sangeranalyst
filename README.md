@@ -25,7 +25,7 @@ https://bioassembly.github.io/sangeranalyst
 - **Single-read analysis** — turn on **Single chromatogram** above the uploads. The **Single read** tab has FASTAs for primary calls and mixed bases. When a primer supports a cut, **Primer trimmed read** adds both trimmed versions.
 - **Final read alignment** — consensus tabs bring together the final FASTA, alignment, and exports, with mismatch, gap, mixed-base, and `N` highlighting. Select a conflict to inspect the corresponding chromatogram bases.
 - **Read-coverage maps** — forward and reverse reads share a full-merge coordinate axis. Red boundaries show the region used for consensus, while shading marks excluded regions. Coloured markers identify mismatches, mixed bases, and `NNNN`; white gaps appear only on the affected read.
-- **Primer-binding visualization** — primer bars sit beside their corresponding template reads, with a colour legend and gapped binding alignments. The primer-trimmed read alignment shows only the retained sequence.
+- **Primer-binding visualization** — below the primer-trimmed FASTA, the map shows primer sites, gaps, mismatches, and the retained span. Single-read maps use the original chromatogram positions. Paired maps use Full Merge positions.
 - **Quality-weighted consensus** — Mott trimming, automatic orientation detection, statistically validated overlap, PolyPhred-style heterozygote calling (IUPAC codes), and conflict/secondary-peak reports embedded in each output.
 - **Smart upload & primer handling** — drag & drop `.ab1` auto-pairing (`_F`/`_R`, `27F`/`1492R`, etc.), 1-click `⇄` F/R swap, plus FASTA (`.fasta`/`.fa`/`.fna`/`.txt`) or pasted primer sequences (IUPAC accepted, min 10 bases).
 - **Clean FASTA & Full Report exports** — High-Confidence Consensus, Full Merge, and conditional Primer-Trimmed Consensus each provide **Copy FASTA** / **Download `.fasta`** (strict FASTA for BLAST/SnapGene/Biopython) alongside **Copy Report** / **Download Report (`.txt`)**; IUPAC ambiguity bases are highlighted strictly on sequence lines.
@@ -93,7 +93,7 @@ The binding map shows where each primer aligns on the full merge. Gapped primer 
 
 The consensus tabs keep each sequence, alignment, and export buttons together. The coverage maps show the full assembly and the region used for the selected consensus.
 
-After **Analyze**, each read tab has two FASTAs in the original read orientation. Both use Mott trimming and mask calls below the minimum Phred score with `N`. **Primary calls** keeps the remaining sequencer calls. **Mixed bases (IUPAC)** adds qualifying secondary peaks to those calls. Each FASTA can be copied or downloaded separately.
+After **Analyze**, each read tab has two FASTAs in the original read orientation. Both use Mott trimming and mask calls below the minimum Phred score with `N`. **Primary calls** keeps the remaining sequencer calls. **Mixed bases (IUPAC)** adds qualifying secondary peaks to those calls. Each FASTA can be copied or downloaded separately. The **Primer trimmed read** tab shows the binding map and alignment below the two FASTAs.
 
 The shared **Secondary-peak detection** table follows the selected tab's sequence positions. Use a peak marker or the peak picker to inspect the original `.ab1` signal. Peak screening runs on the server during **Analyze**. Changing the Mott cutoff or peak threshold filters the cached trace markers. Run **Analyze** again to update the FASTAs and reports.
 
