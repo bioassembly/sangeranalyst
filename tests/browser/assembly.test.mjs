@@ -552,16 +552,44 @@ test('manual consensus edits follow FASTA exports, BLAST, and the selected resul
   assert.equal(await page.locator('#strict').textContent(), `>demo_consensus\n${sequence}\n`);
 }, { width: 390, height: 844 }));
 
-test('local Flask: a manual single-read range updates FASTAs and trace links', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
+async function recordTraceRulers(page) {
+  await page.addInitScript(() => {
+    window.traceRulers = {};
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    const drawText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (/^traceCanvas[FR]$/.test(this.canvas.id)) window.traceRulers[this.canvas.id] = {};
+      return clear.apply(this, args);
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (value, x, y, ...rest) {
+      const ruler = window.traceRulers[this.canvas.id];
+      if (ruler && y === 11 && /^\d+$/.test(value)) ruler[value] = x;
+      return drawText.call(this, value, x, y, ...rest);
+    };
+  });
+}
+
+async function dragOnTrace(page, canvas, firstX, lastX) {
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + firstX, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + lastX, y, { steps: 4 });
+  await page.mouse.up();
+}
+
+test('local Flask: dragging a read range updates FASTAs and trace links', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
+  await recordTraceRulers(page);
   await page.goto(`${origin}/sangeranalyst/`);
   await page.getByRole('switch', { name: 'Single chromatogram' }).check();
   const trace = fileURLToPath(new URL('../../../sangeranalyst-api/tests/fixtures/single_read.ab1', import.meta.url));
   await page.getByLabel('Chromatogram (.ab1)', { exact: true }).setInputFiles(trace);
-  await page.locator('#manualTrimming summary').click();
-  await page.getByRole('spinbutton', { name: 'First base', exact: true }).fill('7');
-  const last = page.getByRole('spinbutton', { name: 'Last base', exact: true });
-  await last.fill('12');
-  assert.match(await page.locator('[data-trim-read="F"] [data-trim-status]').textContent(), /Keeping bases 7–12 of 25/);
+  await page.locator('#manualTrimming > summary').click();
+  const ticks = await page.evaluate(() => window.traceRulers.traceCanvasF);
+  const xFor = base => ticks[5] + (base - 5) * (ticks[10] - ticks[5]) / 5;
+  await dragOnTrace(page, page.locator('#traceCanvasF'), xFor(7), xFor(12));
+  assert.match(await page.locator('#trimStatusF').textContent(), /Keeping bases 7–12 of 25/);
   const analyze = page.getByRole('button', { name: 'Analyze', exact: true });
   await analyze.click();
   await status(page, 'Analysis complete.');
@@ -571,11 +599,13 @@ test('local Flask: a manual single-read range updates FASTAs and trace links', {
   assert.equal(await page.locator('#readFMixed').textContent(), '>Single_Read_IUPAC\nHANGTA\n');
   await page.getByRole('button', { name: 'View H at FASTA base 1' }).click();
   assert.match(await page.locator('#traceReviewLabel').textContent(), /Original .ab1 base 7/);
+  await page.getByText('Enter base numbers', { exact: true }).click();
+  const last = page.getByRole('spinbutton', { name: 'Last base', exact: true });
   await last.fill('26');
   assert.equal(await page.locator('.download-fasta-btn[data-target="readF"]').isDisabled(), true);
   await analyze.click();
   await status(page, 'Enter a read range using bases 1 to 25');
-  await page.getByRole('button', { name: 'Use Mott', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset Trimming Regions', exact: true }).click();
   await analyze.click();
   await status(page, 'Analysis complete.');
   assert.equal(await page.locator('#readF').textContent(), '>Single_Read\nACGTANGTACGTACGTACGT\n');
@@ -587,12 +617,40 @@ test('manual ranges require confirmation from the analysis API', () => withPage(
     return route.fulfill({ json: fixture, headers: { 'access-control-allow-origin': '*' } });
   });
   await demo(page);
-  await page.locator('#manualTrimming summary').click();
+  await page.locator('#manualTrimming > summary').click();
+  await page.getByText('Enter base numbers', { exact: true }).click();
   await page.locator('#trimStartF').fill('2');
   await page.locator('#trimEndF').fill('399');
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await status(page, 'The server did not apply the manual read range');
   assert.equal(await page.locator('#results').isVisible(), false);
+}));
+
+test('dragging paired traces uses original reverse positions and resets both regions', () => withPage(async page => {
+  await recordTraceRulers(page);
+  await assemble(page);
+  const downloadButton = page.locator('.download-fasta-btn[data-target="strict"]');
+  assert.equal(await downloadButton.isEnabled(), true);
+  const manual = page.locator('#manualTrimming > summary');
+  await manual.click();
+  await page.locator('#traceCanvasR.trace-trimming').waitFor();
+  const rulers = await page.evaluate(() => window.traceRulers);
+  for (const key of ['F', 'R']) {
+    const canvas = page.locator(`#traceCanvas${key}`);
+    const [[first, firstX], [last, lastX]] = Object.entries(rulers[`traceCanvas${key}`]);
+    if (key === 'R') assert.ok(firstX > lastX, 'Reverse-complemented trace runs in descending original base order');
+    await dragOnTrace(page, canvas, firstX, lastX);
+    assert.match(await page.locator(`#trimStatus${key}`).textContent(), new RegExp(`Keeping bases ${first}–${last}`));
+  }
+  assert.equal(await downloadButton.isDisabled(), true);
+  const reset = page.getByRole('button', { name: 'Reset Trimming Regions', exact: true });
+  await reset.click();
+  assert.equal(await page.locator('#trimStatusF').isVisible(), false);
+  assert.equal(await page.locator('#trimStatusR').isVisible(), false);
+  assert.equal(await reset.isDisabled(), true);
+  await manual.click();
+  await page.locator('#traceCanvasR.trace-trimming').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#traceCanvasR').evaluate(el => getComputedStyle(el).cursor), 'grab');
 }));
 
 test('rejected joins stay exportable with warnings in maps and reports', () => withPage(async page => {

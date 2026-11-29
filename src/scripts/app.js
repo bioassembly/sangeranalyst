@@ -229,6 +229,7 @@ const traceViewer = attachTraceViewer({
   scaleNote: document.getElementById('traceScaleNote'),
   onPeaksChanged: updateTracePeaks,
   onPeakSelected: key => updateTracePeakDetail(key, true),
+  onTrimSelected: setDraggedTrimRange,
 });
 
 // Sync initial and live Mott / Secondary-peak parameters with input chromatograms
@@ -247,10 +248,21 @@ secPeakInput.addEventListener('input', () => {
 const traceFiles = new Map();
 const trimDrafts = new WeakMap();
 const manualTrimming = document.getElementById('manualTrimming');
+const trimBaseNumbers = document.getElementById('trimBaseNumbers');
 const trimRows = [...manualTrimming.querySelectorAll('[data-trim-read]')];
+const resetTrimmingRegions = document.getElementById('resetTrimmingRegions');
 let trimReads = {};
 let traceRefreshGen = 0;
-manualTrimming.addEventListener('toggle', () => traceViewer.showOriginalPositions(manualTrimming.open));
+manualTrimming.addEventListener('toggle', updateTrimControls);
+
+function updateTrimControls() {
+  const selecting = manualTrimming.open && !manualTrimming.hidden && !busy;
+  traceViewer.setTrimMode(selecting);
+  resetTrimmingRegions.disabled = busy || !Object.values(trimReads).some(({ file }) => trimDrafts.has(file));
+  document.getElementById('traceNavigationHint').textContent = selecting
+    ? 'Scroll to zoom, drag to select bases.'
+    : 'Scroll to zoom, drag to pan.';
+}
 
 function validManualRange(draft) {
   const { first, last, length } = draft;
@@ -264,6 +276,9 @@ function refreshTrimControls(resetInputs = false) {
     const key = row.dataset.trimRead;
     const read = trimReads[key];
     row.hidden = !read;
+    const status = document.getElementById(`trimStatus${key}`);
+    status.hidden = true;
+    status.textContent = '';
     if (!read) continue;
     const draft = trimDrafts.get(read.file);
     if (resetInputs) {
@@ -275,17 +290,35 @@ function refreshTrimControls(resetInputs = false) {
       setInlineError(first.id, null);
       row.querySelector('legend').textContent = singleReadMode.checked ? 'Chromatogram read' : key === 'F' ? 'Forward read' : 'Reverse read';
     }
-    const status = row.querySelector('[data-trim-status]');
+    status.hidden = !draft;
     if (draft && validManualRange(draft)) {
       windows[key] = [draft.first - 1, draft.last];
       status.textContent = `Keeping bases ${draft.first}–${draft.last} of ${read.length}.`;
-    } else {
-      status.textContent = draft ? `Enter both bases in order, from 1 to ${read.length}.` : `Mott trimming is active for this ${read.length}-base read.`;
+    } else if (draft) {
+      status.textContent = `Enter both bases in order, from 1 to ${read.length}.`;
     }
   }
   const count = Object.keys(windows).length;
   manualTrimming.querySelector('summary').textContent = count ? `Manual trimming (${count} ${count === 1 ? 'read' : 'reads'})` : 'Manual trimming';
+  updateTrimControls();
   return windows;
+}
+
+function applyTrimChanges(resetInputs = false) {
+  invalidateResults();
+  traceViewer.setTrimWindows(refreshTrimControls(resetInputs));
+}
+
+function setDraggedTrimRange(key, first, last) {
+  const read = trimReads[key];
+  if (busy || !read) return;
+  const current = trimDrafts.get(read.file);
+  if (current?.first === first && current.last === last) {
+    traceViewer.setTrimWindows(refreshTrimControls());
+    return;
+  }
+  trimDrafts.set(read.file, { first, last, length: read.length });
+  applyTrimChanges(true);
 }
 
 for (const row of trimRows) {
@@ -298,15 +331,16 @@ for (const row of trimRows) {
     if (first.value || last.value || first.validity.badInput || last.validity.badInput) {
       trimDrafts.set(read.file, { first: first.valueAsNumber, last: last.valueAsNumber, length: read.length });
     } else trimDrafts.delete(read.file);
-    invalidateResults();
-    traceViewer.setTrimWindows(refreshTrimControls());
+    applyTrimChanges();
   }
   row.addEventListener('input', update);
-  row.querySelector('[data-reset-trim]').addEventListener('click', () => {
-    first.value = last.value = '';
-    update();
-  });
 }
+
+resetTrimmingRegions.addEventListener('click', () => {
+  if (busy) return;
+  for (const { file } of Object.values(trimReads)) trimDrafts.delete(file);
+  applyTrimChanges(true);
+});
 
 function setInlineError(inputId, msg) {
   let el = document.getElementById(inputId + 'Err');
@@ -742,7 +776,8 @@ updateReadMode();
 
 function setBusyState(next) {
   busy = next;
-  document.querySelectorAll('#uploadSection input, #uploadSection button, #manualTrimming input, #manualTrimming button').forEach(el => { el.disabled = next; });
+  document.querySelectorAll('#uploadSection input, #uploadSection button, #manualTrimming input').forEach(el => { el.disabled = next; });
+  updateTrimControls();
   updateAnalyzeButton();
   uploadSection.setAttribute('aria-busy', String(next));
   if (next) setResultActions(false);
@@ -1022,7 +1057,7 @@ async function submitAnalysis(request, requestId) {
       const [first, last] = settings[field].split(':').map(Number);
       const window = data.summary?.[key];
       if (data.analysis?.parameters?.[field] !== settings[field] || window?.[0] !== first - 1 || window[1] !== last) {
-        throw new Error('The server did not apply the manual read range. Use Mott or retry with an updated server.');
+        throw new Error('The server did not apply the manual read range. Reset the trimming regions or retry with an updated server.');
       }
     }
     const alignment = readAssemblyAlignment(data.summary, data.outputs);
@@ -1088,6 +1123,7 @@ analyzeBtn.addEventListener('click', async () => {
       if (!draft) continue;
       if (!validManualRange(draft)) {
         manualTrimming.open = true;
+        trimBaseNumbers.open = true;
         fieldError(document.getElementById(`trimStart${key}`), `Enter a read range using bases 1 to ${draft.length}, with the first base at or before the last.`);
       }
       settings[`trim${key}`] = `${draft.first}:${draft.last}`;

@@ -401,10 +401,18 @@ function createReadRenderer(canvas) {
     const spacing = 1 / view.colsPerPx;
 
     // 2. Shade the bases outside the active analysis window.
-    const trimWin = read.trimWindow;
+    const trimWin = view.trimPreview ?? read.trimWindow;
     if (trimWin && read.bases.length > 0) {
       const [tStart, tEnd] = trimWin;
       ctx.save();
+      if (view.trimPreview) {
+        const left = Math.max(0, (colOf[tStart] - 0.5 - view.col) / view.colsPerPx);
+        const right = Math.min(w, (colOf[tEnd - 1] + 0.5 - view.col) / view.colsPerPx);
+        if (left < right) {
+          ctx.fillStyle = 'rgba(0, 123, 255, 0.14)';
+          ctx.fillRect(left, posH, right - left, h - posH);
+        }
+      }
       if (tStart > 0 && tStart <= colOf.length) {
         const boundaryCol = (tStart < colOf.length ? colOf[tStart] : colOf[colOf.length - 1] + 1) - 0.5;
         const bx = Math.min(w, (boundaryCol - view.col) / view.colsPerPx);
@@ -570,7 +578,7 @@ function createReadRenderer(canvas) {
     if (spacing >= 9) {
       ctx.font = '700 11px monospace';
       ctx.textAlign = 'center';
-      const [tStart, tEnd] = read.trimWindow || [0, read.bases.length];
+      const [tStart, tEnd] = trimWin || [0, read.bases.length];
       for (let i = 0; i < read.bases.length; i++) {
         const col = colOf[i];
         const px = (col - view.col) / view.colsPerPx;
@@ -613,7 +621,21 @@ function createReadRenderer(canvas) {
     return nearest;
   }
 
-  return { draw, peakAt, setAmplitude, setScaleMode, setRead };
+  function baseAtColumn(column, clampToRead) {
+    if (!colOf?.length) return null;
+    const last = colOf.length - 1;
+    if (!clampToRead && (column < colOf[0] - 0.5 || column > colOf[last] + 0.5)) return null;
+    // Each base owns the columns closer to it than to its neighbors.
+    let lo = 0, hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (column < (colOf[mid] + colOf[mid + 1]) / 2) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+
+  return { draw, peakAt, baseAtColumn, setAmplitude, setScaleMode, setRead };
 }
 
 function cloneRawRead(r) {
@@ -641,6 +663,7 @@ export function attachTraceViewer({
   scaleNote,
   onPeaksChanged,
   onPeakSelected,
+  onTrimSelected,
 }) {
   let rawReads = { F: null, R: null };
   let peakCandidates = { F: [], R: [] };
@@ -652,6 +675,7 @@ export function attachTraceViewer({
   let totalCols = 0;
   let view = { col: 0, colsPerPx: 1 };
   let focusOffsets = { F: 0, R: 0 };
+  let trimDrag = null;
   const PX_PER_COL = 20;
   const EDGE_PADDING_COLS = 1;
 
@@ -709,8 +733,12 @@ export function attachTraceViewer({
   }
 
   function draw() {
-    renderers.F.draw({ ...view, col: view.col + focusOffsets.F });
-    renderers.R.draw({ ...view, col: view.col + focusOffsets.R });
+    for (const key of ['F', 'R']) {
+      renderers[key].draw({
+        ...view, col: view.col + focusOffsets[key],
+        trimPreview: trimDrag?.key === key ? trimDrag.window : null,
+      });
+    }
     syncScrollBar();
   }
 
@@ -799,6 +827,7 @@ export function attachTraceViewer({
 
   function setData(fwdInput, revInput, nameF, nameR, windows = {}) {
     trimWindows = windows;
+    trimDrag = null;
     peakCandidates = { F: [], R: [] };
     focusOffsets = { F: 0, R: 0 };
     rawReads = { F: cloneRawRead(fwdInput), R: cloneRawRead(revInput) };
@@ -928,12 +957,36 @@ export function attachTraceViewer({
     let pinchDist = 0;
     let tapStart = null;
 
+    function baseAtPointer(e, clampToRead = false) {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width) return null;
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const column = view.col + focusOffsets[key] + ratio * canvas.clientWidth * view.colsPerPx;
+      return renderers[key].baseAtColumn(column, clampToRead);
+    }
+
+    function draggedWindow(e, drag) {
+      const end = baseAtPointer(e, true);
+      return end === null ? null : [Math.min(drag.anchor, end), Math.max(drag.anchor, end) + 1];
+    }
+
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       canvas.setPointerCapture?.(e.pointerId);
-      if (pointers.size === 1) tapStart = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      if (pointers.size === 1) {
+        tapStart = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        if (view.originalPositions && !trimDrag) {
+          const anchor = baseAtPointer(e);
+          if (anchor !== null) trimDrag = { key, id: e.pointerId, anchor, x: e.clientX, window: null };
+        }
+      }
       if (pointers.size === 2) {
         tapStart = null;
+        if (trimDrag?.key === key) {
+          trimDrag = null;
+          draw();
+        }
         const [p1, p2] = [...pointers.values()];
         pinchDist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
       }
@@ -948,6 +1001,16 @@ export function attachTraceViewer({
       if (pointers.size === 1) {
         const dx = curr.x - prev.x;
         pointers.set(e.pointerId, curr);
+        if (view.originalPositions) {
+          if (trimDrag?.id === e.pointerId && (trimDrag.window || Math.abs(curr.x - trimDrag.x) > 5)) {
+            const window = draggedWindow(e, trimDrag);
+            if (window && (trimDrag.window?.[0] !== window[0] || trimDrag.window?.[1] !== window[1])) {
+              trimDrag.window = window;
+              draw();
+            }
+          }
+          return;
+        }
         view.col -= dx * view.colsPerPx;
         clampView();
         draw();
@@ -966,7 +1029,12 @@ export function attachTraceViewer({
     });
 
     const releasePointer = (e) => {
-      if (e.type === 'pointerup' && tapStart?.id === e.pointerId && pointers.size === 1) {
+      const drag = trimDrag?.id === e.pointerId ? trimDrag : null;
+      const released = e.type === 'pointerup' && pointers.size === 1;
+      const window = released && drag && (drag.window || Math.abs(e.clientX - drag.x) > 5)
+        ? draggedWindow(e, drag) : null;
+      if (drag) trimDrag = null;
+      if (tapStart?.id === e.pointerId && released && !window) {
         const rect = canvas.getBoundingClientRect();
         const x = (e.clientX - rect.left) * canvas.clientWidth / rect.width;
         const y = (e.clientY - rect.top) * canvas.clientHeight / rect.height;
@@ -976,6 +1044,17 @@ export function attachTraceViewer({
       if (tapStart?.id === e.pointerId) tapStart = null;
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinchDist = 0;
+      if (window && onTrimSelected) {
+        const [start, end] = window;
+        if (reads[key].rawOrderReversed) {
+          const length = reads[key].bases.length;
+          onTrimSelected(key, length - end + 1, length - start);
+        } else {
+          onTrimSelected(key, start + 1, end);
+        }
+      } else if (drag?.window) {
+        draw();
+      }
     };
     canvas.addEventListener('pointerup', releasePointer);
     canvas.addEventListener('pointercancel', releasePointer);
@@ -1005,8 +1084,11 @@ export function attachTraceViewer({
     },
     focusPositions,
     clearFocus,
-    showOriginalPositions(enabled) {
+    setTrimMode(enabled) {
+      if (Boolean(view.originalPositions) === enabled) return;
       view.originalPositions = enabled;
+      trimDrag = null;
+      for (const canvas of [canvasF, canvasR]) canvas?.classList?.toggle('trace-trimming', enabled);
       draw();
     },
     setTrimWindows(windows) {
@@ -1033,6 +1115,7 @@ export function attachTraceViewer({
       }
     },
     clear() {
+      trimDrag = null;
       peakCandidates = { F: [], R: [] };
       focusOffsets = { F: 0, R: 0 };
       rawReads = { F: null, R: null };
