@@ -454,12 +454,14 @@ const loading = document.getElementById('loading');
 const RESULT_LABELS = {
   strict: 'high-confidence-consensus', full: 'full-merge', primerTrim: 'primer-trimmed-consensus',
   readF: 'forward-primary', readFMixed: 'forward-iupac', readR: 'reverse-primary', readRMixed: 'reverse-iupac',
+  readTrim: 'primer-trimmed-read-primary', readTrimMixed: 'primer-trimmed-read-iupac',
 };
 const OUTPUT_KEYS = {
   strict: 'consensus_strict', full: 'consensus_full', primerTrim: 'primer_trim',
   readF: 'read_forward', readFMixed: 'read_forward_iupac', readR: 'read_reverse', readRMixed: 'read_reverse_iupac',
+  readTrim: 'read_primer_trim', readTrimMixed: 'read_primer_trim_iupac',
 };
-const READ_DIRECTIONS = { readF: 'forward', readR: 'reverse' };
+const READ_DIRECTIONS = { readF: 'forward', readR: 'reverse', readTrim: 'forward' };
 const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
 const resultTraceViews = new Map();
 const primerBindingResults = document.getElementById('primerBindingResults');
@@ -550,7 +552,6 @@ function updateReadMode() {
   const single = singleReadMode.checked;
   document.getElementById('singleReadUpload').hidden = !single;
   document.getElementById('pairedReads').hidden = single;
-  document.getElementById('pairedPrimers').hidden = single;
   updateAnalyzeButton();
   setStatus('');
   traceViewer.setPeakCandidates(null);
@@ -726,7 +727,7 @@ function renderResults(result) {
   }
   for (const [id, direction] of Object.entries(READ_DIRECTIONS)) {
     if (!outputs[OUTPUT_KEYS[id]]) continue;
-    const window = result.readWindows[direction];
+    const window = result.readWindows[id === 'readTrim' ? 'primerTrim' : direction];
     const details = window?.length === 3 && window.every(Number.isSafeInteger)
       ? `Original read bases ${window[0] + 1}–${window[1]} of ${window[2]}.`
       : 'Sequence in the original read direction.';
@@ -780,7 +781,7 @@ async function submitAnalysis(request, requestId) {
       analysis: data.analysis || null,
       orientation: data.summary?.orientation || null,
       overlapPassed: data.summary?.overlap_passed,
-      readWindows: { forward: data.summary?.trim_f, reverse: data.summary?.trim_r },
+      readWindows: { forward: data.summary?.trim_f, reverse: data.summary?.trim_r, primerTrim: data.summary?.trim_read_primer },
       alignment,
     })) return false;
     traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);
@@ -824,8 +825,8 @@ analyzeBtn.addEventListener('click', async () => {
       if (magic !== 'ABIF') fieldError(input, 'The file is missing its ABIF chromatogram signature.');
     }
     const [fF, fR] = inputs.map(input => input.files[0]);
-    const pF = fR ? await readPrimer('F') : null;
-    const pR = fR ? await readPrimer('R') : null;
+    const pF = await readPrimer('F');
+    const pR = await readPrimer('R');
     const settings = {
       mottCutoff: clampNumericInput(mottInput, 0.1),
       minPhred: Math.round(clampNumericInput(qPhredInput, 20)),
@@ -865,28 +866,26 @@ loadDemoBtn?.addEventListener('click', async () => {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 60000);
   try {
-    const paired = !singleReadMode.checked;
+    const readInputs = activeReadInputs();
     const names = ['fwd_control.ab1'];
-    if (paired) names.push('rev_control.ab1', 'primer_fwd.fasta', 'primer_rev.fasta');
+    if (readInputs.length === 2) names.push('rev_control.ab1');
+    names.push('primer_fwd.fasta', 'primer_rev.fasta');
     const responses = await Promise.all(names.map(name => fetch(`${BASE}demo/${name}`, { signal: controller.signal })));
     if (responses.some(resp => !resp.ok)) throw new Error('Demo files are unavailable.');
     const payloads = await Promise.all(responses.map(response => response.arrayBuffer()));
     if (payloads.some(buffer => buffer.byteLength > MAX_INPUT_BYTES)) throw new Error('Demo input exceeds the 5 MB limit.');
     // Prepare every payload before changing the current files, primer modes or traces.
-    const readInputs = activeReadInputs();
     const files = readInputs.map((_, index) => {
       parseABIF(payloads[index]);
       return new File([payloads[index]], names[index], { type: 'application/octet-stream' });
     });
-    if (paired) {
-      const decoder = new TextDecoder('utf-8', { fatal: true });
-      const pFwd = normalizePrimer(decoder.decode(payloads[2]));
-      const pRev = normalizePrimer(decoder.decode(payloads[3]));
-      setPrimerMode('F', 'text');
-      setPrimerMode('R', 'text');
-      document.getElementById('primerF-text').value = pFwd;
-      document.getElementById('primerR-text').value = pRev;
-    }
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const pFwd = normalizePrimer(decoder.decode(payloads[readInputs.length]));
+    const pRev = normalizePrimer(decoder.decode(payloads[readInputs.length + 1]));
+    setPrimerMode('F', 'text');
+    setPrimerMode('R', 'text');
+    document.getElementById('primerF-text').value = pFwd;
+    document.getElementById('primerR-text').value = pRev;
     for (const [index, input] of readInputs.entries()) {
       setInputFile(input, files[index]);
       await validateAb1Field(input, false);

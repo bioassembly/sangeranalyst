@@ -104,7 +104,7 @@ main{
 .read-mode input:checked::before { transform: translateX(16px); }
 .read-mode input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .read-mode input:disabled { opacity: .6; }
-#pairedReads[hidden], #pairedPrimers[hidden] { display: none; }
+#pairedReads[hidden] { display: none; }
 
 .primer-header {
   display: flex;
