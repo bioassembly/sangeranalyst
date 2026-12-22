@@ -30,17 +30,18 @@ before(async () => {
   }
   const executablePath = process.env.PLAYWRIGHT_CHROME_PATH;
   browser = await chromium.launch({ headless: true, ...(executablePath && { executablePath }) });
+  console.log(`Browser: Chromium ${browser.version()}`);
 });
 after(async () => { await browser?.close(); server?.kill('SIGTERM'); });
 
 // Open the app in a clean context and fail on any uncaught page error.
-export async function withPage(run, viewport) {
+export async function withPage(run, viewport, { open = true } = {}) {
   const context = await browser.newContext({ viewport });
   const tab = await context.newPage();
   const errors = [];
   tab.on('pageerror', error => errors.push(error.message));
   try {
-    await tab.goto(page);
+    if (open) await tab.goto(page);
     await run(tab);
     assert.deepEqual(errors, []);
   } finally {

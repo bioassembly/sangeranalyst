@@ -739,6 +739,13 @@ const readTabs = [
         <input id="fb_email" name="email" type="text" placeholder="example@gmail.com" />
         <label for="fb_message" class="small" style="margin-top:8px">Message</label>
         <textarea id="fb_message" name="message" placeholder="Describe the issue or suggestion..." required></textarea>
+        <div id="fbRequestRow" class="fb-request small" hidden>
+          <label for="fb_request">
+            <input id="fb_request" type="checkbox" checked />
+            <span>Include the request ID from the server log: <code id="fbRequestId"></code></span>
+          </label>
+          <p>It finds your analysis in the server log. The log holds no sequences or file names.</p>
+        </div>
         <div class="actions">
           <button type="button" class="btn-send" id="sendFeedbackBtn">Send</button>
         </div>

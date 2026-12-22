@@ -100,7 +100,7 @@ function analysis({ fileF, fileR, primerF, ...fields }, { rejected = false } = {
   return response;
 }
 
-// `respond` may return { status, error }, 'offline', { rejected }, or a promise of those.
+// `respond` may return { status, error, request_id }, 'offline', options of analysis(), or a promise of those.
 async function mockApi(page, respond = () => ({})) {
   const requests = [];
   await page.route(api, async route => {
@@ -111,7 +111,7 @@ async function mockApi(page, respond = () => ({})) {
     const headers = { 'access-control-allow-origin': '*' };
     try {
       if (answer === 'offline') await route.abort('connectionrefused');
-      else if (answer.status) await route.fulfill({ status: answer.status, headers, json: { error: answer.error } });
+      else if (answer.status) await route.fulfill({ status: answer.status, headers, json: answer });
       else await route.fulfill({ headers, json: analysis(fields, answer) });
     } catch { /* the page stopped this request */ }
   });
@@ -150,6 +150,15 @@ async function downloadZip(page) {
   const [header, ...rows] = files['summary.tsv'].split('\n').slice(0, -1).map(line => line.split('\t'));
   return { files, summary: rows.map(cells => Object.fromEntries(header.map((key, i) => [key, cells[i]]))) };
 }
+// Request IDs that a problem report would include.
+async function reportedRequests(page) {
+  await page.locator('#reportLink').click();
+  const ids = await page.locator('#fbRequestId').textContent();
+  assert.equal(await page.locator('#fbRequestRow').isVisible(), Boolean(ids));
+  await page.locator('#modalClose').click();
+  await page.waitForFunction(() => !document.querySelector('#overlay').classList.contains('show'));
+  return ids;
+}
 const records = text => Object.fromEntries((text || '').split('>').slice(1).map(record => {
   const [header, ...lines] = record.trimEnd().split('\n');
   return [header, lines.join('')];
@@ -160,7 +169,7 @@ test('24 pairs survive errors, a lost connection and a retry, and export under t
   const requests = await mockApi(page, (name, attempt) => {
     if (name === 'P5_27F.ab1') return { status: 400, error: 'The reverse chromatogram could not be read. <img src=x onerror=alert(1)>' };
     if (name === 'P7_27F.ab1') return { rejected: true };
-    if (name === 'P9_27F.ab1' && attempt === 1) return { status: 500, error: 'hidden detail' };
+    if (name === 'P9_27F.ab1' && attempt === 1) return { status: 500, error: 'hidden detail', request_id: '9'.repeat(32) };
     if (name === 'P12_27F.ab1' && attempt === 1) return 'offline';
     return {};
   });
@@ -178,11 +187,14 @@ test('24 pairs survive errors, a lost connection and a retry, and export under t
   assert.deepEqual(await states(page), samples.map(i => (i === 5 || i === 9 ? 'Failed' : i === 7 ? 'Overlap not validated' : i < 12 ? 'Assembled' : 'Waiting')));
   assert.match(await row(page, 'P5').textContent(), /could not be read\. <img src=x/, 'server text is shown as text');
   assert.equal(await page.locator('#batchTable img').count(), 0);
-  assert.match(await row(page, 'P9').textContent(), /Analysis failed on the server/);
+  assert.match(await row(page, 'P9').textContent(), /Analysis failed on the server.* Request ID: 99999999/);
+  assert.equal(await reportedRequests(page), '99999999', 'later requests do not hide the failed one');
 
   await page.getByRole('button', { name: 'Analyze 15 remaining samples' }).click();
   await batchStatus(page, /14 of 15 samples analyzed, 1 failed\./);
   assert.equal(requests.length, 27, 'finished samples are not sent again');
+  assert.equal(requests.at(-1).name, 'P12_27F.ab1', 'a sample without an answer cannot hold up the others again');
+  assert.equal(await reportedRequests(page), '');
   assert.equal(await page.getByRole('button', { name: 'Retry 1 failed sample', exact: true }).isEnabled(), true);
   assert.match(await row(page, 'P3').textContent(), /AssembledHigh confidence: 59 bp, 0 NFull merge: 63 bp, 0 NPrimer trimmed: 53 bp, 0 N/);
   assert.match(await row(page, 'P7').textContent(), /Overlap not validatedCandidate merge: 67 bp, 0 N1 warning/);

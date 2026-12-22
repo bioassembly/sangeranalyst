@@ -10,6 +10,7 @@ import { createZip } from './zip.js';
 
 const MAX_FILE_BYTES = 5_000_000;
 const MAX_LISTED_REJECTIONS = 10;
+const MAX_REPORTED_REQUESTS = 5;
 
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 const stem = file => withoutExtension(file.name);
@@ -567,6 +568,11 @@ export function attachBatchPanel({
       if (!shown || shown !== opened) return;
       shown.edits = new Map([...edits].map(([id, changes]) => [id, new Map(changes)]));
       updateRow(shown);
+    },
+    // Analyses that a problem report may be about: the open sample and the failed ones.
+    requestIds() {
+      const ids = [opened, ...samples].map((sample, i) => sample?.requestId || (i === 0 && sample?.result?.analysis?.request_id));
+      return [...new Set(ids.filter(Boolean))].slice(0, MAX_REPORTED_REQUESTS);
     },
   };
 }

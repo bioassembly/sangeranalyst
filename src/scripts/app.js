@@ -1144,6 +1144,10 @@ function renderResults(result, edits = new Map()) {
   resultsBox.style.display = 'block';
 }
 
+// The server log lists each analysis under the first characters of its request ID.
+const shortRequestId = id => /^[0-9a-f]{32}$/.test(id) ? id.slice(0, 8) : '';
+let failedRequest = ''; // ID of the last single or paired analysis, if it failed
+
 // Send one request and check the response without changing the page, so batch runs can use it.
 async function requestAnalysis(request, signal) {
   const { files, primers, settings } = request;
@@ -1160,10 +1164,13 @@ async function requestAnalysis(request, signal) {
   try {
     const resp = await fetch(BACKEND_URL, { method: 'POST', body: form, signal: controller.signal });
     if (!resp.ok) {
-      let msg = resp.status === 413 ? 'The upload is too large. Check the file limits.' : `Server returned ${resp.status}. Please try again.`;
-      try { msg = (await resp.json()).error || msg; } catch { /* non-JSON server response */ }
-      if (resp.status === 500) msg = 'Analysis failed on the server. Check your chromatograms and try again.';
-      throw Object.assign(new Error(msg), { status: resp.status });
+      const body = await resp.json().catch(() => null); // A proxy may answer without JSON.
+      const requestId = body?.request_id, shortId = shortRequestId(requestId);
+      let msg = body?.error || (resp.status === 413 ? 'The upload is too large. Check the file limits.' : `Server returned ${resp.status}. Please try again.`);
+      if (resp.status === 500) {
+        msg = `Analysis failed on the server. Check your chromatograms and try again.${shortId && ` Request ID: ${shortId}`}`;
+      }
+      throw Object.assign(new Error(msg), { status: resp.status, requestId });
     }
     const data = await resp.json();
     if (!data.outputs || typeof data.outputs !== 'object') throw new Error('The server returned no analysis outputs. Please try again.');
@@ -1244,6 +1251,7 @@ function focusInvalidInput() {
 analyzeBtn.addEventListener('click', async () => {
   if (analyzeBtn.disabled) return;
   setStatus('');
+  failedRequest = '';
   setBusyState(true);
   // Lock throughout asynchronous validation; field errors receive focus after unlock.
   const inputs = activeReadInputs();
@@ -1284,6 +1292,7 @@ analyzeBtn.addEventListener('click', async () => {
     if (await submitAnalysis(request, requestId)) setStatus('Analysis complete.');
   } catch (error) {
     if (requestId !== undefined && !runState.isCurrent(requestId)) return;
+    failedRequest = error.requestId ?? '';
     setStatus(analysisErrorMessage(error), true);
   } finally {
     loading.style.display = 'none';
@@ -1487,8 +1496,15 @@ const modalBox = document.getElementById('modalBox');
 const modalClose = document.getElementById('modalClose');
 const sendBtn = document.getElementById('sendFeedbackBtn');
 const fbForm = document.getElementById('feedbackForm');
+const fbRequest = document.getElementById('fb_request');
 
 function openModal() {
+  // Offer the analyses that a report is most likely about: a failed one, else the shown result.
+  const shown = resultsBox.style.display === 'none' ? '' : runState.result?.analysis?.request_id;
+  const requestIds = batchMode.checked ? batchPanel.requestIds() : [failedRequest || shown];
+  fbRequest.value = requestIds.map(shortRequestId).filter(Boolean).join(', ');
+  document.getElementById('fbRequestId').textContent = fbRequest.value;
+  document.getElementById('fbRequestRow').hidden = !fbRequest.value;
   overlay.classList.add('show');
   backdrop.classList.add('show');
   modalBox.classList.add('show');
@@ -1526,6 +1542,7 @@ sendBtn.addEventListener('click', async () => {
     payload.append('name', name);
     payload.append('email', email);
     payload.append('message', message);
+    if (fbRequest.value && fbRequest.checked) payload.append('request ID', fbRequest.value);
 
     const resp = await fetch(FORMSPREE_ENDPOINT, { method: 'POST', body: payload, headers: { 'Accept': 'application/json' } });
     if (!resp.ok) throw new Error('Failed to send feedback.');

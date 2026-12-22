@@ -1,14 +1,10 @@
-import { test, before, after } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright-core';
-import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
 import { computeMottTrimWindow, parseABIF } from '../../src/scripts/traceviewer.js';
+import { api, download as saveFile, origin, withPage as withBrowserPage } from './harness.mjs';
 
-const origin = 'http://127.0.0.1:4321';
-const api = 'http://127.0.0.1:8000/process';
 const ncbiBlast = 'https://blast.ncbi.nlm.nih.gov/blast/Blast.cgi';
 const sequence = 'ACGTACGTRYSWACGTACGT';
 const alignment = 'forward          1 ACGTACGTACGTACGTACGT    20\n                  ||||||||....||||||||\nreverse_rc       1 ACGTACGTGTCAACGTACGT    20';
@@ -24,37 +20,9 @@ const fixture = {
     {position:8,primary_base:'A',secondary_base:'C',percentage:50.68},
   ]}},
 };
-let server, browser;
 
-before(async () => {
-  try { await fetch(`${origin}/sangeranalyst/`, { signal: AbortSignal.timeout(1000) }); }
-  catch {
-    const astroDirectory = fileURLToPath(new URL('../../node_modules/astro/', import.meta.url));
-    const astroPackage = JSON.parse(await readFile(join(astroDirectory, 'package.json'), 'utf8'));
-    server = spawn(process.execPath, [join(astroDirectory, astroPackage.bin.astro), 'dev', '--host', '127.0.0.1'], { stdio: 'pipe', env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } });
-    let output = '';
-    server.stderr.on('data', chunk => { output += chunk; });
-    server.stdout.on('data', chunk => { output += chunk; });
-    for (let attempt = 0; attempt < 300; attempt++) {
-      if (server.exitCode !== null) throw new Error(`Astro exited: ${output}`);
-      try { if ((await fetch(`${origin}/sangeranalyst/`, { signal: AbortSignal.timeout(1000) })).ok) break; } catch {}
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    assert.equal((await fetch(`${origin}/sangeranalyst/`, { signal: AbortSignal.timeout(1000) })).status, 200);
-  }
-  browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROME_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } : {}) });
-  console.log(`Browser: Chromium ${browser.version()}`);
-});
-after(async () => { await browser?.close(); server?.kill('SIGTERM'); });
-
-async function withPage(fn, viewport) {
-  const context = await browser.newContext({ viewport });
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  try { await fn(page); assert.deepEqual(errors, []); }
-  finally { await context.close(); }
-}
+// These tests open the page themselves, often after changing its environment.
+const withPage = (run, viewport) => withBrowserPage(run, viewport, { open: false });
 async function status(page, text) { await page.waitForFunction(text => document.querySelector('#status')?.textContent.includes(text), text); }
 async function demo(page) {
   await page.goto(`${origin}/sangeranalyst/`);
@@ -68,10 +36,8 @@ async function assemble(page, body = fixture) {
   await status(page, 'Analysis complete.');
 }
 async function download(page, locator) {
-  const event = page.waitForEvent('download');
-  await locator.click();
-  const file = await event;
-  return { name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8') };
+  const { name, path } = await saveFile(page, locator);
+  return { name, text: await readFile(path, 'utf8') };
 }
 
 async function openBlastQuery(page, button) {
@@ -411,6 +377,35 @@ test('resetting analysis parameters restores saved defaults and updates the trac
   assert.equal(await analyze.isEnabled(), true);
   await page.reload();
   assert.deepEqual(await settings(), ['0.1', '20', '33']);
+}));
+
+test('a server failure gives a request ID that a problem report can include', () => withPage(async page => {
+  const request_id = '1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6', reports = [];
+  const answer = (route, response) => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, ...response });
+  await page.route('https://formspree.io/**', route => { reports.push(route.request().postData()); return answer(route, { json: { ok: true } }); });
+  await page.route(api, route => answer(route, { status: 500, json: { error: 'Internal details', request_id } }));
+  await demo(page);
+  const report = async (message, include = true) => {
+    await page.locator('#reportLink').click();
+    const offered = await page.locator('#fbRequestRow').isVisible();
+    const requestId = await page.locator('#fbRequestId').textContent();
+    await page.locator('#fb_message').fill(message);
+    if (offered) await page.locator('#fb_request').setChecked(include);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('#overlay').classList.contains('show'));
+    return [offered, requestId, /name="request ID"\r\n\r\n1a2b3c4d\r\n/.test(reports.at(-1))];
+  };
+  assert.deepEqual(await report('Before any analysis'), [false, '', false]);
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await status(page, 'Analysis failed on the server. Check your chromatograms and try again. Request ID: 1a2b3c4d');
+  assert.deepEqual(await report('It failed'), [true, '1a2b3c4d', true]);
+  assert.deepEqual(await report('It failed, without the ID', false), [true, '1a2b3c4d', false]);
+  // A request that never got an answer has no ID, and the older one is not about it.
+  await page.route(api, route => route.abort());
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await status(page, 'Could not reach the analysis server.');
+  assert.deepEqual(await report('No connection'), [false, '', false]);
+  assert.equal(reports.length, 4);
 }));
 
 test('busy requests lock controls and restore them after API failure', () => withPage(async page => {

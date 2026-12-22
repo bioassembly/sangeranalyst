@@ -447,6 +447,11 @@ input[type="text"].text-primer {
   resize:vertical;
 }
 
+.fb-request { margin-top: var(--space-sm); }
+.fb-request label { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; }
+.modal .fb-request input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.fb-request p { margin: 2px 0 0 24px; }
+
 .modal .actions{
   display:flex;
   gap:var(--space-xs);
