@@ -4,6 +4,7 @@ import {
   MAX_SAMPLES, arrangeSamples, batchFiles, clearResult, createSample, editCount, filesFromEntries,
   orderReads, pairName, repeatedNames, runSamples, sampleFacts,
 } from './batch.js';
+import { sha256 } from './runstate.js';
 import { createZip } from './zip.js';
 
 const AB1_RE = /\.ab1$/i;
@@ -32,11 +33,6 @@ async function chromatogramProblem(file) {
     return 'The file could not be read.';
   }
   return null;
-}
-
-async function contentHash(file) {
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export function attachBatchPanel({
@@ -295,7 +291,7 @@ export function attachBatchPanel({
     }
     // Compare contents after the list is usable, one file at a time to limit memory.
     for (const file of accepted) {
-      if (!hashes.has(file)) hashes.set(file, await contentHash(file).catch(() => null));
+      if (!hashes.has(file)) hashes.set(file, await file.arrayBuffer().then(sha256).catch(() => null));
     }
     refresh();
   }

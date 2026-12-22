@@ -2,7 +2,7 @@
 // Kept DOM-free so Node's built-in test runner can verify it.
 import { extractCleanFasta, wrapFastaSeq } from './sequtils.js';
 import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge } from './results.js';
-import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport } from './outputs.js';
+import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
 
 export const MAX_SAMPLES = 96;
 
@@ -302,12 +302,6 @@ export function sampleFacts(sample) {
 }
 
 // ==================== EXPORT ====================
-// Tabs and line breaks would shift columns. A leading = + - or @ would run as a formula.
-export function tsvCell(value) {
-  const text = String(value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
-  return /^[=+\-@]/.test(text) ? `'${text}` : text;
-}
-
 const SUMMARY_COLUMNS = [
   'sample', 'fasta_id', 'status', 'forward_or_single_file', 'reverse_file',
   'high_confidence_bases', 'high_confidence_n', 'conflicts', 'full_merge_bases', 'full_merge_n',
@@ -399,7 +393,6 @@ export function batchFiles(samples, { created = new Date(), settings = null, pri
     });
   }
 
-  const table = [SUMMARY_COLUMNS, ...rows].map(row => row.map(tsvCell).join('\t')).join('\n');
   const manifest = {
     schema_version: 1,
     created_at: created.toISOString(),
@@ -409,7 +402,7 @@ export function batchFiles(samples, { created = new Date(), settings = null, pri
     samples: records,
   };
   return [
-    { path: 'summary.tsv', data: `${table}\n` },
+    { path: 'summary.tsv', data: tsvTable([SUMMARY_COLUMNS, ...rows]) },
     ...COMBINED_PATHS.filter(path => combined.has(path)).map(path => ({ path, data: combined.get(path) })),
     { path: 'manifest.json', data: `${JSON.stringify(manifest, null, 2)}\n` },
     ...files,

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   arrangeSamples, batchFiles, clearResult, createSample, exportNames, filesFromEntries, isServerUnavailable,
-  orderReads, pairName, pairReads, repeatedNames, runSamples, sampleFacts, sampleStatus, tsvCell,
+  orderReads, pairName, pairReads, repeatedNames, runSamples, sampleFacts, sampleStatus,
 } from '../src/scripts/batch.js';
+import { tsvTable } from '../src/scripts/outputs.js';
 import { createZip } from '../src/scripts/zip.js';
 
 const file = name => ({ name });
@@ -307,8 +308,9 @@ test('result facts describe the exported sequence, including manual edits', () =
 });
 
 test('spreadsheet cells cannot start a formula or shift columns', () => {
+  const tsvCell = value => tsvTable([[value]]).replace(/\n$/, '');
   assert.equal(tsvCell('=HYPERLINK("x")'), '\'=HYPERLINK("x")');
-  for (const text of ['+1', '-F.ab1', '@cmd', '\t=1']) assert.match(tsvCell(text), /^'/);
+  for (const text of ['+1', '-F.ab1', '@cmd', '\t=1', '"=1+1"', '"S1']) assert.match(tsvCell(text), /^'/);
   assert.equal(tsvCell('a\tb\r\nc'), 'a b c');
   assert.deepEqual([tsvCell(undefined), tsvCell(null), tsvCell(0)], ['', '', '0']);
 });

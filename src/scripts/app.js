@@ -15,6 +15,7 @@ import {
 import { createRunState } from './runstate.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, outputFasta, outputName, outputReport } from './outputs.js';
 import { attachBatchPanel } from './batchPanel.js';
+import { attachReferencePanel } from './referencePanel.js';
 import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
 
 const runState = createRunState();
@@ -713,6 +714,7 @@ function saveBaseEdit(base) {
   manualEdits.set(editorOutput, edits);
   renderConsensusFasta(editorOutput, runState.result);
   renderConflictControls(editorOutput);
+  showReferenceComparison(editorOutput);
   updateBaseEditor();
   if (batchMode.checked) batchPanel.saveEdits(manualEdits);
 }
@@ -733,6 +735,25 @@ viewEditTraces.addEventListener('click', () => {
   if (context?.site) inspectResultBase(editorOutput, { ...context.site, base: editValue.value }, viewEditTraces);
 });
 
+// ==================== REFERENCE COMPARISON ===================
+const referencePanel = attachReferencePanel({ inspect: inspectFastaBase, download: triggerTextDownload });
+
+// Compare the sequences of a tab exactly as they are exported, including manual edits.
+function showReferenceComparison(id) {
+  const result = runState.result;
+  if (!result || (id === 'primerTrim' && primerTrimOutput.hidden)) {
+    referencePanel.show(null);
+    return;
+  }
+  const sequences = [id, `${id}Mixed`].filter(target => OUTPUT_KEYS[target]).map(target => ({
+    target, label: target !== id ? 'With ambiguity codes' : READ_DIRECTIONS[id] ? 'Primary calls' : 'Consensus',
+    name: outputName(result, target, manualEdits.get(target)), sequence: extractCleanFasta(resultFasta(result, target)).seq,
+  })).filter(({ sequence }, i, [primary]) => sequence && (i === 0 || sequence !== primary.sequence));
+  const rejected = result.overlapPassed === false && !READ_DIRECTIONS[id];
+  referencePanel.show({ tab: id, sequences,
+    warning: rejected ? 'Overlap validation failed. This sequence is a candidate assembly.' : '' });
+}
+
 function selectResultTab(id, focus = false) {
   const chosen = resultTabs.find(tab => tab.dataset.output === id && !tab.hidden);
   if (!chosen) return;
@@ -744,6 +765,7 @@ function selectResultTab(id, focus = false) {
   }
   showBaseEditor(id);
   sharedPeakSection.hidden = id === 'primerTrim' && primerTrimOutput.hidden;
+  showReferenceComparison(id);
   if (runState.result && !sharedPeakSection.hidden) {
     const direction = READ_DIRECTIONS[id];
     const { request, outputs } = runState.result;
@@ -805,6 +827,7 @@ function setResultActions(enabled) {
   resultsBox.querySelectorAll('.conflict-base, .uncalled-base, .trace-base, [data-conflict-action]').forEach(button => {
     button.disabled = !enabled;
   });
+  referencePanel.setEnabled(enabled);
   updateBaseEditor();
 }
 
@@ -977,6 +1000,19 @@ function inspectResultBase(id, site, source, conflictIndex) {
   traceSection.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
+// Open one FASTA base of any result tab in the chromatograms.
+function inspectFastaBase(id, position, base, source) {
+  if (busy || !runState.isFresh()) return;
+  const direction = READ_DIRECTIONS[id];
+  const window = direction ? readFastaWindow(runState.result, id) : null;
+  const site = direction ? window && window[0] + position <= window[1]
+      && { position, [`${direction}Position`]: window[0] + position, reverseComplemented: false }
+    : assemblyTraceSite(runState.result.alignment, OUTPUT_KEYS[id], position)
+      ?? resultTraceViews.get(id)?.rows.find(row => row.position === position);
+  if (site) inspectResultBase(id, { ...site, base }, source);
+  else setStatus('The chromatogram position for this base is unavailable.', true);
+}
+
 resultsBox.addEventListener('click', event => {
   const button = event.target.closest('.conflict-base, .uncalled-base, .trace-base, [data-conflict-action]');
   if (!button || busy || !runState.isFresh()) return;
@@ -995,16 +1031,7 @@ resultsBox.addEventListener('click', event => {
     return;
   }
   if (button.dataset.readPosition !== undefined) {
-    const window = readFastaWindow(runState.result, id);
-    const position = Number(button.dataset.readPosition);
-    if (!window || window[0] + position > window[1]) {
-      setStatus('The chromatogram position for this base is unavailable.', true);
-      return;
-    }
-    inspectResultBase(id, {
-      position, base: button.textContent, [`${READ_DIRECTIONS[id]}Position`]: window[0] + position,
-      reverseComplemented: false,
-    }, button);
+    inspectFastaBase(id, Number(button.dataset.readPosition), button.textContent, button);
     return;
   }
   const view = resultTraceViews.get(id);

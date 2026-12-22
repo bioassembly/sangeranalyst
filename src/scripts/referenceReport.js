@@ -1,0 +1,157 @@
+// Text, table, and file output for a reference comparison. Kept DOM-free, like results.js.
+import { columnType } from './reference.js';
+import { tsvTable } from './outputs.js';
+import { baseCodes } from './sequtils.js';
+
+const TYPES = {
+  substitution: ['Substitution', 'substitutions'], insertion: ['Insertion', 'insertions'], deletion: ['Deletion', 'deletions'],
+  mixed: ['Mixed base', 'mixed bases'], uncalled: ['Uncalled', 'uncalled bases'],
+};
+const CONFIRMED = ['substitution', 'insertion', 'deletion'];
+const COLUMN_CLASSES = { substitution: 'aln-mismatch', insertion: 'aln-gap', deletion: 'aln-gap', mixed: 'amb', uncalled: 'uncalled' };
+const MARKERS = { match: '|', substitution: '.', mixed: ':' };
+const possibleBases = new Map(baseCodes);
+
+export const formatNumber = value => value.toLocaleString('en-US');
+const range = (start, end) => start === end ? formatNumber(start) : `${formatNumber(start)}–${formatNumber(end)}`;
+const shorten = bases => bases.length > 12 ? `${bases.slice(0, 10)}… (${formatNumber(bases.length)} bases)` : bases;
+
+export const isConfirmed = difference => CONFIRMED.includes(difference.type);
+
+/** One difference in words: the change, its kind, and where it is in both sequences. */
+export function describeDifference({ type, reference, observed, referenceStart, referenceEnd, sequenceStart, sequenceEnd }) {
+  const change = !observed ? `${shorten(reference)} deleted` : !reference ? `${shorten(observed)} inserted`
+    : `${shorten(reference)} → ${shorten(observed)}${type === 'mixed' ? ` (${possibleBases.get(observed)})` : ''}`;
+  return {
+    change, kind: TYPES[type][0],
+    referencePlace: reference ? range(referenceStart, referenceEnd) : `after ${formatNumber(referenceStart)}`,
+    sequencePlace: observed ? range(sequenceStart, sequenceEnd) : `after ${formatNumber(sequenceStart)}`,
+  };
+}
+
+/** Counts such as "2 substitutions, 1 deletion" for the given kinds, or an empty string. */
+export function countDifferences(differences, types = CONFIRMED) {
+  return types.map(type => {
+    // A run of Ns is one row in the table, but its bases are what count.
+    const count = differences.reduce((sum, item) => sum + (item.type !== type ? 0 : type === 'uncalled' ? item.observed.length : 1), 0);
+    const [one, many] = TYPES[type];
+    return count && `${formatNumber(count)} ${count === 1 ? many.replace(/s$/, '') : many}`;
+  }).filter(Boolean).join(', ');
+}
+
+/** Identity over compared bases. It only reads 100% when every compared base matches. */
+export function formatIdentity({ matches, compared }) {
+  return `${(Math.floor(1000 * matches / compared) / 10).toFixed(1)}%`;
+}
+
+/** Where the two sequences align, and whether the sequence reads the other strand. */
+export function describeSpan({ referenceSpan, sequenceSpan, reversed }, reference) {
+  const length = reference.sequence.length, [start, end] = referenceSpan;
+  const place = end > length ? `${range(start + 1, length)} and ${range(1, end - length)}` : range(start + 1, end);
+  return `FASTA bases ${range(sequenceSpan[0] + 1, sequenceSpan[1])} align with reference bases ${place} of ${formatNumber(length)}`
+    + (reversed ? ' on the opposite strand. Changes are written in the direction of the reference.' : ' on the same strand.');
+}
+
+/** Limits of a comparison that the reader should know about. */
+export function comparisonNotes({ referenceSpan, sequenceSpan, reversed, repeated }, reference, sequenceLength) {
+  const notes = [], unmatched = [];
+  const ends = [[1, sequenceSpan[0], reversed ? 'end' : 'start'], [sequenceSpan[1] + 1, sequenceLength, reversed ? 'start' : 'end']];
+  for (const [first, last, side] of ends) {
+    if (first > last) continue;
+    const atEdge = side === 'start' ? referenceSpan[0] === 0 : referenceSpan[1] === reference.sequence.length;
+    if (atEdge && !reference.circular) notes.push(`Beyond the ${side} of the reference: FASTA ${range(first, last)}.`);
+    else unmatched.push(range(first, last));
+  }
+  if (unmatched.length) notes.unshift(`Not matched to the reference: FASTA ${unmatched.join(' and ')}.`);
+  if (repeated) notes.push('Another part of the reference matches almost as well as this one.');
+  return notes;
+}
+
+function alignmentBlocks({ rows, referenceSpan, sequenceSpan, reversed }, reference, width = 60) {
+  const length = reference.sequence.length, step = reversed ? -1 : 1, blocks = [];
+  let referenceAt = referenceSpan[0], sequenceAt = reversed ? sequenceSpan[1] : sequenceSpan[0] + 1;
+  for (let start = 0; start < rows.reference.length; start += width) {
+    const bases = [rows.reference.slice(start, start + width), rows.sequence.slice(start, start + width)];
+    const types = [...bases[0]].map((wanted, i) => columnType(wanted, bases[1][i]));
+    const [referenceCount, sequenceCount] = bases.map(row => row.replaceAll('-', '').length);
+    // A row without bases in this block shows the position of its next base.
+    const last = count => Math.max(0, count - 1);
+    blocks.push({
+      types, markers: types.map(type => MARKERS[type] ?? ' ').join(''),
+      reference: [referenceAt % length + 1, bases[0], (referenceAt + last(referenceCount)) % length + 1],
+      sequence: [sequenceAt, bases[1], sequenceAt + step * last(sequenceCount)],
+    });
+    referenceAt += referenceCount;
+    sequenceAt += step * sequenceCount;
+  }
+  return blocks;
+}
+
+const alignmentLine = (label, [start, bases, end]) => `${label.padEnd(9)} ${String(start).padStart(7)} ${bases} ${end}`;
+const MARKER_INDENT = ' '.repeat(18);
+
+export function renderReferenceAlignmentHtml(comparison, reference) {
+  // Join neighbouring columns of one kind, so long gaps stay cheap to draw.
+  const paint = (text, types) => {
+    let html = '';
+    for (let start = 0; start < text.length;) {
+      const className = COLUMN_CLASSES[types[start]];
+      let end = start + 1;
+      while (end < text.length && COLUMN_CLASSES[types[end]] === className) end++;
+      const part = text.slice(start, end);
+      html += className ? `<span class="${className}">${part}</span>` : part;
+      start = end;
+    }
+    return html;
+  };
+  return alignmentBlocks(comparison, reference).map(({ types, markers, reference: top, sequence }) => [
+    alignmentLine('reference', [top[0], paint(top[1], types), top[2]]),
+    MARKER_INDENT + paint(markers, types),
+    alignmentLine('sequence', [sequence[0], paint(sequence[1], types), sequence[2]]),
+  ].join('\n')).join('\n\n');
+}
+
+/** Table rows with a button per difference. All values come from the comparison itself. */
+export function renderDifferenceRows(differences) {
+  return differences.map(difference => {
+    const { change, kind, referencePlace, sequencePlace } = describeDifference(difference);
+    return `<tr><th scope="row"><strong>${change}</strong><span>${kind}</span></th><td>${referencePlace}</td><td>${sequencePlace}</td>`
+      + `<td><button type="button" class="result-btn" data-sequence-position="${difference.sequenceStart}" aria-label="View ${change}, reference ${referencePlace}, in the chromatograms">View ↑</button></td></tr>`;
+  }).join('');
+}
+
+/** Comparison with its differences and alignment as plain text. */
+export function referenceReportText({ comparison, reference, referenceHash, name, sequence, warning }) {
+  const { differences, identity } = comparison;
+  const other = countDifferences(differences, ['mixed', 'uncalled']);
+  return [
+    'SangerAnalyst reference comparison', '',
+    `Sequence: ${name} (${formatNumber(sequence.length)} bases)`,
+    `Reference: ${reference.name} (${formatNumber(reference.sequence.length)} bases${reference.circular ? ', circular' : ''})`,
+    `Reference SHA-256: ${referenceHash}`,
+    describeSpan(comparison, reference),
+    `Identity: ${formatIdentity(identity)} (${formatNumber(identity.matches)} of ${formatNumber(identity.compared)} compared bases)`,
+    `Differences: ${countDifferences(differences) || 'none'}`,
+    ...(other ? [`Not counted as differences: ${other}`] : []),
+    ...(warning ? [`WARNING: ${warning}`] : []), ...comparisonNotes(comparison, reference, sequence.length), '',
+    'Positions start at 1. Insertions and deletions in repeats are placed as far as possible towards the end of the reference (HGVS 3′ rule).', '',
+    ...differences.map(difference => {
+      const { change, kind, referencePlace, sequencePlace } = describeDifference(difference);
+      return `${kind}: ${change}, reference ${referencePlace}, FASTA ${sequencePlace}`;
+    }),
+    ...(differences.length ? [''] : []),
+    ...alignmentBlocks(comparison, reference).flatMap(block =>
+      [alignmentLine('reference', block.reference), MARKER_INDENT + block.markers, alignmentLine('sequence', block.sequence), '']),
+  ].join('\n');
+}
+
+/** Differences of one or more comparisons as one table. */
+export function referenceDifferencesTsv(entries) {
+  const header = ['sequence', 'reference', 'reference_sha256', 'strand', 'type', 'reference_start', 'reference_end',
+    'reference_bases', 'sequence_bases', 'sequence_start', 'sequence_end'];
+  const rows = entries.flatMap(({ name, reference, referenceHash, comparison }) => comparison.differences.map(difference => [
+    name, reference.name, referenceHash, comparison.reversed ? 'opposite' : 'same', difference.type, difference.referenceStart, difference.referenceEnd,
+    difference.reference, difference.observed, difference.sequenceStart, difference.sequenceEnd,
+  ]));
+  return tsvTable([header, ...rows]);
+}

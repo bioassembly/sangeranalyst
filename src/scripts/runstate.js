@@ -22,7 +22,7 @@ export function sampleSlug(filename) {
   return filename.replace(/\.ab1$/i, '').replace(/[^\w.-]+/g, '_');
 }
 
-async function sha256(bytes) {
+export async function sha256(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('');
 }
 

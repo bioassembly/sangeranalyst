@@ -282,7 +282,7 @@ const readTabs = [
 
       <div class="result-section" id="results" style="display:none">
         <h3 class="results-heading">Analysis results</h3>
-        <p class="result-tabs-hint">Secondary-peak results below follow the selected tab.</p>
+        <p class="result-tabs-hint">Secondary-peak results and the <a href="#referenceSection">reference comparison</a> below follow the selected tab.</p>
         <p id="manualRangeNotice" class="result-hint" hidden></p>
         <p id="staleResultNotice" role="status" hidden>Inputs changed. Run Analyze again to update these results before exporting or inspecting traces.</p>
         <div id="server-warn" role="alert" hidden></div>
@@ -527,6 +527,49 @@ const readTabs = [
           <p id="peakThreshold" class="small"></p>
           <div id="sharedPeaks"></div>
           <p class="small peak-coordinate-note">Trace positions follow the read orientation stated in the report. Peaks outside the selected sequence are excluded.</p>
+        </section>
+        <section id="referenceSection" class="reference-section" aria-labelledby="referenceHeading" hidden>
+          <h4 id="referenceHeading" class="result-title">Compare with a reference</h4>
+          <p class="small">See where the selected sequence differs from a reference. The reference stays in your browser, and your result does not change.</p>
+          <form id="referenceForm">
+            <label for="referenceText">Reference sequence</label>
+            <textarea id="referenceText" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste FASTA, GenBank, or plain DNA" aria-describedby="referenceLimits"></textarea>
+            <div class="reference-actions">
+              <button type="submit" class="result-btn result-btn-primary">Compare</button>
+              <label for="referenceFile">or choose a file</label>
+              <input id="referenceFile" type="file" accept=".fasta,.fa,.fna,.fas,.seq,.txt,.gb,.gbk,.ape" aria-describedby="referenceLimits" />
+            </div>
+            <p id="referenceError" class="file-err" role="alert" hidden></p>
+            <p id="referenceLimits" class="small">One sequence with 20 to 1,000,000 bases.</p>
+          </form>
+          <div id="referenceLoaded" class="reference-loaded" tabindex="-1" hidden>
+            <p><strong id="referenceName"></strong><span id="referenceSize"></span></p>
+            <button type="button" class="result-btn" id="changeReference">Use another reference</button>
+          </div>
+          <div id="referenceChoice" class="reference-choice" hidden>
+            <label for="referenceSequence">Compared FASTA</label>
+            <select id="referenceSequence"></select>
+          </div>
+          <div id="referenceSummary" role="status"></div>
+          <div id="referenceResult" hidden>
+            <p id="referenceSpan" class="small"></p>
+            <div id="referenceNotes"></div>
+            <div id="referenceDifferences"></div>
+            <details id="referenceUncalled">
+              <summary></summary>
+              <div></div>
+            </details>
+            <h5 class="alignment-title">Alignment with the reference</h5>
+            <pre id="referenceAlignment" class="alignment-output" aria-label="Alignment with the reference" tabindex="0"></pre>
+            <div class="alignment-key" aria-label="Reference alignment legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
+            <div class="report-actions">
+              <span class="report-label">Reference comparison</span>
+              <div class="result-controls">
+                <button type="button" class="result-btn" id="downloadReferenceTable">Download differences (.tsv)</button>
+                <button type="button" class="result-btn" id="downloadReferenceText">Download comparison (.txt)</button>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </div>

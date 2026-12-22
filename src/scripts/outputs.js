@@ -46,3 +46,14 @@ export function outputName(result, id, edits) {
   const label = files.reverse ? RESULT_LABELS[id] : RESULT_LABELS[id].replace(/^forward-/, 'single-read-');
   return `SangerAnalyst-${slug}-${label}${edits?.size ? '-edited' : ''}`;
 }
+
+// Tabs and line breaks would shift columns, and so would a leading quote, which opens a
+// quoted cell. Spreadsheets run a leading = + - or @ as a formula.
+function tsvCell(value) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return /^[=+\-@"]/.test(text) ? `'${text}` : text;
+}
+
+export function tsvTable(rows) {
+  return `${rows.map(row => row.map(tsvCell).join('\t')).join('\n')}\n`;
+}

@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { compareToReference, reverseComplement } from '../src/scripts/reference.js';
+import {
+  comparisonNotes, countDifferences, describeDifference, describeSpan, formatIdentity,
+  referenceDifferencesTsv, referenceReportText, renderDifferenceRows, renderReferenceAlignmentHtml,
+} from '../src/scripts/referenceReport.js';
+
+const dna = (length, seed) => {
+  let state = seed;
+  return Array.from({ length }, () => { state = (state * 1103515245 + 12345) & 0x7fffffff; return 'ACGT'[(state >> 16) & 3]; }).join('');
+};
+const bases = dna(400, 3);
+const reference = { name: 'Reference', sequence: bases, circular: false };
+
+test('identity reads 100% only when every compared base matches', () => {
+  assert.equal(formatIdentity({ matches: 2999, compared: 3000 }), '99.9%');
+  assert.equal(formatIdentity({ matches: 3000, compared: 3000 }), '100.0%');
+  assert.equal(formatIdentity({ matches: 1, compared: 3 }), '33.3%');
+});
+
+test('differences are described with readable changes and places', () => {
+  const place = { referenceStart: 1204, referenceEnd: 1206, sequenceStart: 9, sequenceEnd: 11 };
+  const described = difference => Object.values(describeDifference({ ...place, ...difference }));
+  assert.deepEqual(described({ type: 'uncalled', reference: 'ACG', observed: 'NNN' }), ['ACG → NNN', 'Uncalled', '1,204–1,206', '9–11']);
+  assert.deepEqual(described({ type: 'deletion', reference: 'ACGTACGTACGTACG', observed: '' }),
+    ['ACGTACGTAC… (15 bases) deleted', 'Deletion', '1,204–1,206', 'after 9']);
+  assert.deepEqual(described({ type: 'insertion', reference: '', observed: 'TTA' }), ['TTA inserted', 'Insertion', 'after 1,204', '9–11']);
+  assert.equal(describeDifference({ ...place, type: 'mixed', reference: 'A', observed: 'R' }).change, 'A → R (A or G)');
+  const list = ['substitution', 'substitution', 'deletion', 'mixed'].map(type => ({ type, observed: 'R' })).concat({ type: 'uncalled', observed: 'NNN' });
+  assert.equal(countDifferences(list), '2 substitutions, 1 deletion');
+  assert.equal(countDifferences(list, ['mixed', 'uncalled']), '1 mixed base, 3 uncalled bases');
+  assert.equal(countDifferences([]), '');
+});
+
+test('unmatched ends are told apart from bases beyond a linear reference', () => {
+  const sequence = reverseComplement(dna(40, 8) + bases.slice(0, 200)) + dna(50, 9);
+  const comparison = { referenceSpan: [0, 200], sequenceSpan: [0, 200], reversed: true, repeated: false };
+  assert.deepEqual(comparisonNotes(comparison, reference, 290), ['Beyond the start of the reference: FASTA 201–290.']);
+  assert.deepEqual(comparisonNotes({ ...comparison, reversed: false, sequenceSpan: [1, 201], repeated: true }, reference, 290), [
+    'Not matched to the reference: FASTA 202–290.', 'Beyond the start of the reference: FASTA 1.',
+    'Another part of the reference matches almost as well as this one.']);
+  assert.deepEqual(comparisonNotes({ ...comparison, sequenceSpan: [5, 205] }, { ...reference, circular: true }, 290),
+    ['Not matched to the reference: FASTA 1–5 and 206–290.']);
+  assert.equal(sequence.length, 290);
+});
+
+test('alignment rows count down on the opposite strand and mark every kind of column', () => {
+  const swap = base => ({ A: 'C', C: 'A', G: 'T', T: 'G' })[base];
+  const code = { A: 'R', G: 'R', C: 'Y', T: 'Y' }[bases[150]];
+  const observed = `${bases.slice(80, 100)}${swap(bases[100])}${bases.slice(101, 150)}${code}${bases.slice(151, 170)}N${bases.slice(171, 200)}${bases.slice(265, 340)}`;
+  const comparison = compareToReference(reverseComplement(observed), reference);
+  const text = referenceReportText({ comparison, reference, referenceHash: 'hash', name: 'Sample', sequence: observed, warning: '' });
+  assert.match(text, /on the opposite strand\. Changes are written in the direction of the reference\./);
+  assert.match(text, /Differences: 1 substitution, 1 deletion\nNot counted as differences: 1 mixed base, 1 uncalled base\n/);
+  const blocks = text.split('\n\n').filter(block => block.startsWith('reference ')).map(block => block.trimEnd().split('\n'));
+  const numbers = line => [...line.matchAll(/ (\d+)(?= |$)/g)].map(match => Number(match[1]));
+  assert.deepEqual(blocks.map(block => numbers(block[0])), [[81, 140], [141, 200], [201, 260], [261, 320], [321, 340]]);
+  // The third block falls inside the deletion, so the sequence shows only its next base.
+  assert.deepEqual(blocks.map(block => numbers(block[2])), [[195, 136], [135, 76], [75, 75], [75, 21], [20, 1]]);
+  const markers = blocks.map(block => block[1].slice(18).padEnd(60)).join('');
+  assert.deepEqual([20, 70, 90, 120, 0].map(column => markers[column]), ['.', ':', ' ', ' ', '|']);
+
+  const html = renderReferenceAlignmentHtml(comparison, reference);
+  assert.equal(html.replace(/<[^>]+>/g, ''), blocks.map(block => block.join('\n')).join('\n\n'));
+  for (const name of ['aln-mismatch', 'amb', 'uncalled', 'aln-gap']) assert.ok(html.includes(`class="${name}"`), name);
+  assert.equal(renderDifferenceRows(comparison.differences).match(/data-sequence-position="\d+"/g).length, 4);
+});
+
+test('a span across the origin of a circular reference names both parts', () => {
+  const span = { referenceSpan: [380, 460], sequenceSpan: [0, 80], reversed: false };
+  assert.match(describeSpan(span, { ...reference, circular: true }), /reference bases 381–400 and 1–60 of 400 on the same strand/);
+});
+
+test('exported tables join comparisons and neutralize spreadsheet formulas', () => {
+  const comparison = { reversed: true, differences: [
+    { type: 'insertion', reference: '', observed: 'GAT', referenceStart: 5, referenceEnd: 6, sequenceStart: 7, sequenceEnd: 9 }] };
+  const entry = name => ({ name, reference: { name: '@SUM(A1)\tx' }, referenceHash: 'abc', comparison });
+  assert.deepEqual(referenceDifferencesTsv([entry('one'), entry('=two')]).split('\n'), [
+    'sequence\treference\treference_sha256\tstrand\ttype\treference_start\treference_end\treference_bases\tsequence_bases\tsequence_start\tsequence_end',
+    "one\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9",
+    "'=two\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9", '']);
+});
