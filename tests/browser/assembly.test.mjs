@@ -637,6 +637,35 @@ test('manual consensus edits follow FASTA exports, BLAST, and the selected resul
   await marker.waitFor({ state: 'detached' });
 }, { width: 390, height: 844 }));
 
+test('the visible chromatograms can be saved as a sharp image', () => withPage(async page => {
+  await demo(page);
+  const width = await page.locator('#traceCanvasF').evaluate(canvas => canvas.clientWidth);
+  const save = async () => {
+    const file = await saveFile(page, page.getByRole('button', { name: 'Save image', exact: true }));
+    assert.equal(file.name, 'SangerAnalyst-fwd_control-chromatogram.png');
+    const bytes = await readFile(file.path);
+    // Count strongly colored pixels in the upper and the lower half, one half per read.
+    const colored = await page.evaluate(async source => {
+      const bitmap = await createImageBitmap(await (await fetch(source)).blob());
+      const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+      const context = canvas.getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height), counts = [0, 0];
+      for (let i = 0; i < data.length; i += 4) {
+        if (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > 120) counts[Number(i >= data.length / 2)]++;
+      }
+      return counts;
+    }, `data:image/png;base64,${bytes.toString('base64')}`);
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), colored };
+  };
+  const image = await save();
+  assert.equal(image.width, (width + 32) * 4);
+  assert.equal(image.height, (2 * 190 + 84) * 4);
+  assert.ok(image.colored.every(count => count > 5000), `both traces are drawn: ${image.colored}`);
+  await page.locator('#traceZoomOut').click();
+  assert.notDeepEqual(await save(), image, 'the image follows the view');
+}));
+
 test('a mixed base confirmed by both reads has its own FASTA and opens both traces', () => withPage(async page => {
   const plain = 'ACGTACGTACGTACGTACGT';
   const coded = 'ACGTRCGTACGTACGTACGT';

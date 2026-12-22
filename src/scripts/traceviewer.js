@@ -418,7 +418,20 @@ function createReadRenderer(canvas) {
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    const painted = paint(ctx, w, h, view);
 
+    const trimWin = view.trimPreview ?? read.trimWindow;
+    for (const edge of trimEdges) {
+      const side = edge.dataset.trimEdge;
+      const x = trimWin ? (trimBoundary(trimWin, side) - view.col) / view.colsPerPx : NaN;
+      edge.hidden = !view.trimEditable || !Number.isFinite(x) || ((x < 0 || x > w) && view.activeTrimEdge !== side);
+      if (!edge.hidden) edge.style.left = `${Math.max(0, Math.min(w, x))}px`;
+    }
+    return painted;
+  }
+
+  // Draw the visible part of the read into a w × h area of any canvas context.
+  function paint(ctx, w, h, view) {
     const sampleAt = (col) => {
       const s = colToSample(col);
       return s >= 0 && s <= sampleCount - 1 ? s : null;
@@ -466,12 +479,6 @@ function createReadRenderer(canvas) {
         }
       }
       ctx.restore();
-    }
-    for (const edge of trimEdges) {
-      const side = edge.dataset.trimEdge;
-      const x = trimWin ? boundaryX(side) : NaN;
-      edge.hidden = !view.trimEditable || !Number.isFinite(x) || ((x < 0 || x > w) && view.activeTrimEdge !== side);
-      if (!edge.hidden) edge.style.left = `${Math.max(0, Math.min(w, x))}px`;
     }
 
     // 3. Position ruler (1-based: pos 1 sits at col 0, pos 10 at col 9, ...)
@@ -657,7 +664,7 @@ function createReadRenderer(canvas) {
     return lo;
   }
 
-  return { draw, peakAt, baseAtColumn, trimEdges, trimBoundary, setAmplitude, setScaleMode, setRead };
+  return { draw, paint, peakAt, baseAtColumn, trimEdges, trimBoundary, setAmplitude, setScaleMode, setRead };
 }
 
 function cloneRawRead(r) {
@@ -1113,9 +1120,45 @@ export function attachTraceViewer({
     window.addEventListener('resize', () => { clampView(); draw(); });
   }
 
+  // The visible traces on one white canvas, with enough pixels for print.
+  function toImage(labels, scale = 4) {
+    const shown = [['F', canvasF], ['R', canvasR]].filter(([key]) => reads[key]);
+    const width = activeWidth(), margin = 16, labelHeight = 20, gap = 12;
+    const heights = shown.map(([, canvas]) => canvas.clientHeight + labelHeight + gap);
+    const image = document.createElement('canvas');
+    image.width = (width + 2 * margin) * scale;
+    image.height = (heights.reduce((sum, height) => sum + height, 2 * margin - gap)) * scale;
+    const ctx = image.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, image.width, image.height);
+    ctx.translate(margin, margin);
+    for (const [i, [key, canvas]] of shown.entries()) {
+      ctx.font = '600 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#26374a';
+      ctx.fillText(labels[key], 0, 12);
+      // Base letters disappear when zoomed out, so the colors need their own key.
+      for (const [j, base] of [...'ACGT'].entries()) {
+        ctx.fillStyle = CHANNEL_COLORS[base];
+        ctx.fillText(base, width - 56 + 14 * j, 12);
+      }
+      ctx.save();
+      ctx.translate(0, labelHeight);
+      ctx.beginPath();
+      ctx.rect(0, 0, width, canvas.clientHeight);
+      ctx.clip();
+      renderers[key].paint(ctx, width, canvas.clientHeight, { ...view, col: view.col + focusOffsets[key] });
+      ctx.restore();
+      ctx.translate(0, heights[i]);
+    }
+    return image;
+  }
+
   return {
     setData,
     alignReads,
+    toImage,
     setPeakCandidates(candidates) {
       peakCandidates = candidates?.schema_version === 1
         ? { F: candidates.forward || [], R: candidates.reverse || [] } : { F: [], R: [] };

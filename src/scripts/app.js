@@ -13,7 +13,7 @@ import {
   isChromatogramName,
   normalizePrimer,
 } from './sequtils.js';
-import { createRunState } from './runstate.js';
+import { createRunState, sampleSlug } from './runstate.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, outputFasta, outputName, outputReport } from './outputs.js';
 import { attachBatchPanel } from './batchPanel.js';
 import { attachReferencePanel } from './referencePanel.js';
@@ -1069,6 +1069,12 @@ document.getElementById('returnToResult').addEventListener('click', () => {
   const target = traceReturnTarget.element?.isConnected ? traceReturnTarget.element : document.getElementById(traceReturnTarget.id);
   target?.focus({ preventScroll: true });
   target?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+});
+
+document.getElementById('traceImage').addEventListener('click', () => {
+  const file = activeReadInputs().map(({ files }) => files[0]).find(Boolean);
+  const labels = Object.fromEntries(['F', 'R'].map(key => [key, document.getElementById(`traceLabel${key}`).textContent]));
+  traceViewer.toImage(labels).toBlob(blob => triggerDownload(blob, `SangerAnalyst-${sampleSlug(file.name)}-chromatogram.png`, 'image/png'));
 });
 
 document.getElementById('traceReset').addEventListener('click', () => {
