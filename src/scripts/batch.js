@@ -1,6 +1,6 @@
 // Batch logic: read pairing, the request queue, result facts, and ZIP contents.
 // Kept DOM-free so Node's built-in test runner can verify it.
-import { extractCleanFasta, wrapFastaSeq } from './sequtils.js';
+import { extractCleanFasta, isChromatogramName, withoutExtension, wrapFastaSeq } from './sequtils.js';
 import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge } from './results.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
 
@@ -32,7 +32,7 @@ function directionCues(tokens) {
 }
 
 function parseReadName(filename) {
-  const parts = filename.replace(/\.ab1$/i, '').split(/([._\-\s]+)/);
+  const parts = withoutExtension(filename).split(/([._\-\s]+)/);
   const tokens = parts.filter((_, i) => i % 2 === 0);
   const separators = parts.filter((_, i) => i % 2 === 1);
   const cues = directionCues(tokens);
@@ -78,7 +78,7 @@ const PRIMER_NUMBERS = { without: ['number'] }, PRIMER_NAMES = { without: ['numb
 // Name a pair made by hand after its first file, without the read direction.
 export function pairName(first, second) {
   const [parsed, mate] = [first, second].map(({ name }) => parseReadName(name));
-  return (parsed.direction && sampleKey(parsed, arePrimers(parsed, mate) ? PRIMER_NUMBERS : {})?.name) || first.name.replace(/\.ab1$/i, '');
+  return (parsed.direction && sampleKey(parsed, arePrimers(parsed, mate) ? PRIMER_NUMBERS : {})?.name) || withoutExtension(first.name);
 }
 
 // Put a known forward read first when someone pairs two files by hand.
@@ -204,7 +204,7 @@ export function arrangeSamples(samples, added = []) {
   }
   const pairedFiles = new Set(pairs.flatMap(({ forward, reverse }) => [files[forward], files[reverse]]));
   for (const file of added) {
-    if (!pairedFiles.has(file)) created.push(createSample([file], file.name.replace(/\.ab1$/i, '')));
+    if (!pairedFiles.has(file)) created.push(createSample([file], withoutExtension(file.name)));
   }
   created.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
@@ -412,7 +412,7 @@ export function batchFiles(samples, { created = new Date(), settings = null, pri
 // ==================== DROPPED FOLDERS ====================
 const readEntries = reader => new Promise((resolve, reject) => reader.readEntries(resolve, reject));
 
-// Collect dropped files. Folders are searched for .ab1 files only, because sequencing
+// Collect dropped files. Folders are searched for chromatograms only, because sequencing
 // providers add text and PDF files next to each chromatogram.
 export async function filesFromEntries(entries, limit = 1000) {
   const files = [];
@@ -425,7 +425,7 @@ export async function filesFromEntries(entries, limit = 1000) {
       for (let part = await readEntries(reader); part.length; part = await readEntries(reader)) {
         queue.push(...part.map(child => ({ entry: child, dropped: false })));
       }
-    } else if (dropped || (/\.ab1$/i.test(entry.name) && !entry.name.startsWith('.'))) {
+    } else if (dropped || (isChromatogramName(entry.name) && !entry.name.startsWith('.'))) {
       files.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
     }
   }

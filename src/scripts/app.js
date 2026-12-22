@@ -10,6 +10,7 @@ import {
   baseCodes,
   extractCleanFasta,
   classifyAb1Pair,
+  isChromatogramName,
   normalizePrimer,
 } from './sequtils.js';
 import { createRunState } from './runstate.js';
@@ -23,7 +24,6 @@ let busy = false;
 
 const FORMSPREE_ENDPOINT = 'https://formspree.io/f/mldawblv';
 const BASE = document.documentElement.dataset.base || '/';
-const AB1_RE = /\.ab1$/i;
 const MAX_INPUT_BYTES = 5_000_000;
 
 // ==================== SETTINGS PERSISTENCE ===================
@@ -518,7 +518,7 @@ uploadSection?.addEventListener('drop', async (e) => {
   const dropped = [...(e.dataTransfer?.files || [])];
   if (!dropped.length) return;
 
-  const ab1Files = dropped.filter(f => AB1_RE.test(f.name));
+  const ab1Files = dropped.filter(f => isChromatogramName(f.name));
   if (!ab1Files.length) return; // a primer file input takes a FASTA by itself
   e.preventDefault();
   setBusyState(true);
@@ -1251,7 +1251,7 @@ analyzeBtn.addEventListener('click', async () => {
   try {
     for (const input of inputs) {
       const file = input.files[0];
-      if (!AB1_RE.test(file.name)) fieldError(input, 'Reads must be .ab1 chromatogram files.');
+      if (!isChromatogramName(file.name)) fieldError(input, 'Reads must be .ab1 or .abi chromatogram files.');
       if (file.size > MAX_INPUT_BYTES) fieldError(input, 'Chromatogram files must be no larger than 5 MB.');
       const magic = new TextDecoder().decode(await file.slice(0, 4).arrayBuffer());
       if (magic !== 'ABIF') fieldError(input, 'The file is missing its ABIF chromatogram signature.');

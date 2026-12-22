@@ -282,7 +282,7 @@ test('unusable files are listed, repeats are ignored and the list stops at 96 sa
   ]);
   const rejected = page.locator('#batchRejected');
   assert.deepEqual(await rejected.locator('li').allTextContents(), [
-    'notes.txt Not an .ab1 file.', '<b>bad</b>.ab1 Missing ABIF signature.', 'large.ab1 Larger than 5 MB.',
+    'notes.txt Not an .ab1 or .abi file.', '<b>bad</b>.ab1 Missing ABIF signature.', 'large.ab1 Larger than 5 MB.',
   ]);
   assert.equal(await rejected.locator('b').count(), 0);
 

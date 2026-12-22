@@ -88,12 +88,17 @@ export function renderReportHtml(text) {
 const FWD_HINT_RE = /(?:(?:^|[._\-\s])(fwd|forward|f|1|f1|sense)(?:[._\-\s]|$)|(?:m13|\d+)f(?:[._\-\s]|$))/i;
 const REV_HINT_RE = /(?:(?:^|[._\-\s])(rev|reverse|r|2|r1|antisense)(?:[._\-\s]|$)|(?:m13|\d+)r(?:[._\-\s]|$))/i;
 
+// ABIF chromatograms usually end in .ab1. Some software writes .abi.
+const CHROMATOGRAM_RE = /\.ab[1i]$/i;
+export const isChromatogramName = name => CHROMATOGRAM_RE.test(name);
+export const withoutExtension = name => name.replace(CHROMATOGRAM_RE, '');
+
 // Classifies dropped .ab1 files into Forward and Reverse slots by filename cues.
 export function classifyAb1Pair(fileList) {
-  const ab1s = [...(fileList || [])].filter(f => f && /\.ab1$/i.test(f.name));
+  const ab1s = [...(fileList || [])].filter(f => f && isChromatogramName(f.name));
   if (ab1s.length === 0) return { fileF: null, fileR: null };
   if (ab1s.length === 1) {
-    const stem = ab1s[0].name.replace(/\.ab1$/i, '');
+    const stem = withoutExtension(ab1s[0].name);
     const forward = FWD_HINT_RE.test(stem), reverse = REV_HINT_RE.test(stem);
     if (forward === reverse) return { fileF: null, fileR: null, ambiguous: true };
     return reverse ? { fileF: null, fileR: ab1s[0] } : { fileF: ab1s[0], fileR: null };
@@ -102,7 +107,7 @@ export function classifyAb1Pair(fileList) {
   const ambiguous = { fileF: null, fileR: null, ambiguous: true };
   if (ab1s.length !== 2) return ambiguous;
   const direction = f => {
-    const stem = f.name.replace(/\.ab1$/i, '');
+    const stem = withoutExtension(f.name);
     const forward = FWD_HINT_RE.test(stem), reverse = REV_HINT_RE.test(stem);
     return forward === reverse ? null : forward ? 'F' : 'R';
   };

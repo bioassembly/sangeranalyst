@@ -6,6 +6,8 @@ import {
   renderReportHtml,
   normalizePrimer,
   classifyAb1Pair,
+  isChromatogramName,
+  withoutExtension,
 } from '../src/scripts/sequtils.js';
 
 const SAMPLE_REPORT = `>Sample_A_Consensus_Strict
@@ -109,4 +111,11 @@ test('primer normalization accepts one DNA record and rejects unintended concate
 
 test('primer byte limit includes FASTA headers and whitespace', () => {
   assert.throws(() => normalizePrimer('>' + 'é'.repeat(2_500_000) + '\nACGTACGTAC'));
+});
+
+test('chromatograms may end in .ab1 or .abi, in any case', () => {
+  const [forward, reverse] = [{ name: 'S1_F.ABI' }, { name: 'S1_R.abi' }];
+  assert.deepEqual(classifyAb1Pair([reverse, forward]), { fileF: forward, fileR: reverse });
+  assert.deepEqual(['a.ab1', 'a.AB1', 'a.abi', 'a.ab', 'ab1', 'a.ab1.txt'].map(isChromatogramName), [true, true, true, false, false, false]);
+  assert.equal(withoutExtension('S1.v2_F.abi'), 'S1.v2_F');
 });

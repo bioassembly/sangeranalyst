@@ -5,14 +5,14 @@ import {
   orderReads, pairName, repeatedNames, runSamples, sampleFacts,
 } from './batch.js';
 import { sha256 } from './runstate.js';
+import { isChromatogramName, withoutExtension } from './sequtils.js';
 import { createZip } from './zip.js';
 
-const AB1_RE = /\.ab1$/i;
 const MAX_FILE_BYTES = 5_000_000;
 const MAX_LISTED_REJECTIONS = 10;
 
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-const stem = file => file.name.replace(AB1_RE, '');
+const stem = file => withoutExtension(file.name);
 const fileKey = ({ name, size, lastModified }) => `${size}/${lastModified}/${name}`;
 const defaultName = ({ reads }) => (reads.length > 1 ? pairName(...reads) : stem(reads[0]));
 
@@ -25,7 +25,7 @@ function make(tag, { data = {}, label, ...properties } = {}, ...children) {
 }
 
 async function chromatogramProblem(file) {
-  if (!AB1_RE.test(file.name)) return 'Not an .ab1 file.';
+  if (!isChromatogramName(file.name)) return 'Not an .ab1 or .abi file.';
   if (file.size > MAX_FILE_BYTES) return 'Larger than 5 MB.';
   try {
     if (await file.slice(0, 4).text() !== 'ABIF') return 'Missing ABIF signature.';
@@ -303,7 +303,7 @@ export function attachBatchPanel({
     const { items = [], files = [] } = event.dataTransfer || {};
     const entries = [...items].map(item => item.webkitGetAsEntry?.()).filter(Boolean);
     if (!files.length && !entries.length) return; // text dragged into a field
-    const relevant = entries.some(entry => entry.isDirectory) || [...files].some(file => AB1_RE.test(file.name));
+    const relevant = entries.some(entry => entry.isDirectory) || [...files].some(file => isChromatogramName(file.name));
     // Let the browser put a FASTA file into the primer field under the pointer.
     if (!relevant && event.target.closest?.('input[type="file"]') && !panel.contains(event.target)) return;
     event.preventDefault();

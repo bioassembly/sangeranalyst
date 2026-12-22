@@ -1,3 +1,5 @@
+import { withoutExtension } from './sequtils.js';
+
 // Request generations keep completed outputs tied to the inputs that produced them.
 export function createRunState() {
   let generation = 0;
@@ -19,7 +21,7 @@ export function createRunState() {
 }
 
 export function sampleSlug(filename) {
-  return filename.replace(/\.ab1$/i, '').replace(/[^\w.-]+/g, '_');
+  return withoutExtension(filename).replace(/[^\w.-]+/g, '_');
 }
 
 export async function sha256(bytes) {

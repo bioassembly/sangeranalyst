@@ -34,12 +34,12 @@ const readTabs = [
         </div>
         <div class="drop-slot" id="singleReadUpload" hidden>
           <label for="fileSingle">Chromatogram (.ab1)</label>
-          <input id="fileSingle" type="file" accept=".ab1" />
+          <input id="fileSingle" type="file" accept=".ab1,.abi" />
         </div>
         <div class="ab1-row" id="pairedReads">
           <div class="drop-slot" id="dropZoneF">
             <label for="fileF">Forward read (.ab1)</label>
-            <input id="fileF" type="file" accept=".ab1" />
+            <input id="fileF" type="file" accept=".ab1,.abi" />
           </div>
 
           <button
@@ -52,7 +52,7 @@ const readTabs = [
 
           <div class="drop-slot" id="dropZoneR">
             <label for="fileR">Reverse read (.ab1)</label>
-            <input id="fileR" type="file" accept=".ab1" />
+            <input id="fileR" type="file" accept=".ab1,.abi" />
           </div>
         </div>
         <div class="drop-hint" id="readDropHint">
@@ -61,7 +61,7 @@ const readTabs = [
         <div id="batchPanel" class="batch-panel" hidden>
           <div class="drop-slot">
             <label for="batchFiles">Chromatograms (.ab1)</label>
-            <input id="batchFiles" type="file" accept=".ab1" multiple />
+            <input id="batchFiles" type="file" accept=".ab1,.abi" multiple />
           </div>
           <div class="drop-hint">
             Select all <code>.ab1</code> files, or drop files or a folder here. Forward and reverse files are paired by name.
