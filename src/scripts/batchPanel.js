@@ -1,9 +1,10 @@
 // Batch mode controls: the sample list, the run, and the ZIP download.
 // The trace and result views stay in app.js, which passes in the functions used here.
 import {
-  MAX_SAMPLES, arrangeSamples, batchFiles, clearResult, createSample, editCount, filesFromEntries,
+  MAX_SAMPLES, arrangeSamples, batchFiles, clearResult, compareSample, createSample, editCount, filesFromEntries,
   orderReads, pairName, repeatedNames, runSamples, sampleFacts,
 } from './batch.js';
+import { isConfirmed } from './referenceReport.js';
 import { sha256 } from './runstate.js';
 import { isChromatogramName, withoutExtension } from './sequtils.js';
 import { createZip } from './zip.js';
@@ -38,7 +39,7 @@ async function chromatogramProblem(file) {
 
 export function attachBatchPanel({
   analyze, applyInputs, download, errorMessage, focusInvalidInput, inputKey, markStale,
-  readInputs, readRange, restoreResult, setBusy, setStatus, showSample,
+  readInputs, readRange, restoreResult, setBusy, setStatus, showReference, showSample,
 }) {
   const byId = id => document.getElementById(id);
   const panel = byId('batchPanel'), list = byId('batchList'), fileInput = byId('batchFiles');
@@ -46,6 +47,7 @@ export function attachBatchPanel({
   const heading = byId('batchHeading'), status = byId('batchStatus'), progress = byId('batchProgress');
   const analyzeButton = byId('batchAnalyzeBtn'), stopButton = byId('batchStopBtn');
   const downloadButton = byId('batchDownloadBtn'), clearButton = byId('batchClearBtn');
+  const referenceButton = byId('batchReferenceBtn');
   const sampleBar = byId('batchSampleBar'), runOpenButton = byId('batchRunOpenBtn');
   const previousButton = byId('batchPreviousBtn'), nextButton = byId('batchNextBtn');
 
@@ -57,8 +59,10 @@ export function attachBatchPanel({
   let busy = false;
   let controller = null; // present while samples are being analyzed
   let notice = '';
+  let reference = null; // compared with every sample
   const hashes = new WeakMap();
   const measured = new WeakMap();
+  const compared = new WeakMap();
   const drawn = new WeakMap();
   // Narrow screens show rows as cards, which can drop the native table roles.
   for (const [selector, role] of [['thead, tbody', 'rowgroup'], ['tr', 'row'], ['thead th', 'columnheader']]) {
@@ -129,6 +133,40 @@ export function attachBatchPanel({
     return facts;
   }
 
+  // A long reference takes a moment to compare, so drawing a row never starts that work.
+  function comparisonOf(sample, compute = false) {
+    const { result, edits } = sample;
+    if (!reference || !result) return null;
+    const known = compared.get(sample);
+    if (known?.reference === reference && known.result === result && known.edits === edits) return known;
+    if (!compute) return null;
+    compared.set(sample, { reference, result, edits, ...compareSample(sample, reference) });
+    return compared.get(sample);
+  }
+
+  // Compare one sample at a time and let the page respond in between.
+  async function setReference(next) {
+    reference = next;
+    refresh();
+    for (const sample of [...samples]) {
+      if (!next || reference !== next) return;
+      if (!sample.result || comparisonOf(sample)) continue;
+      comparisonOf(sample, true);
+      updateRow(sample);
+      await new Promise(resolve => { setTimeout(resolve); });
+    }
+  }
+
+  function referenceLine(sample) {
+    const known = comparisonOf(sample);
+    if (!known) return '';
+    const { id, comparison, unmatched } = known;
+    if (!comparison) return id ? 'Reference: no match' : 'Reference: not compared';
+    const { differences, identity } = comparison;
+    return `Reference: ${count(differences.filter(isConfirmed).length, 'difference')} in ${count(identity.compared, 'base')}`
+      + (unmatched ? `, ${count(unmatched, 'base')} not matched` : '');
+  }
+
   const rowOf = sample => table.tBodies[0].querySelector(`tr[data-sample="${sample.id}"]`);
 
   // Facts that every row needs, collected once per update of the list.
@@ -163,6 +201,7 @@ export function attachBatchPanel({
     const size = (label, sequence) => (sequence ? [`${label}: ${sequence.bases.toLocaleString('en-US')} bp, ${sequence.uncalled} N`] : []);
     const extra = [
       facts.conflicts ? count(facts.conflicts, 'conflict') : '',
+      facts.mixed ? count(facts.mixed, 'mixed base') : '',
       facts.warnings.length ? count(facts.warnings.length, 'warning') : '',
       facts.edits ? count(facts.edits, 'edit') : '',
     ].filter(Boolean).join(', ');
@@ -170,7 +209,7 @@ export function attachBatchPanel({
       : facts.status === 'assembled' ? [...size('High confidence', facts.strict), ...size('Full merge', facts.full), ...size('Primer trimmed', facts.primerTrimmed)]
       : size('Candidate merge', facts.candidate);
     const title = { 'single read': 'Single read', assembled: 'Assembled' }[facts.status] || 'Overlap not validated';
-    return [facts.status === 'overlap not validated' ? 'review' : 'done', title, ...lines, extra];
+    return [facts.status === 'overlap not validated' ? 'review' : 'done', title, ...lines, extra, referenceLine(sample)];
   }
 
   function updateRow(sample, context = listContext()) {
@@ -224,12 +263,14 @@ export function attachBatchPanel({
     stopButton.hidden = !controller;
     stopButton.disabled = !controller || controller.signal.aborted;
     downloadButton.disabled = locked || outdated > 0 || missing === samples.length;
+    referenceButton.disabled = locked || missing === samples.length;
+    referenceButton.textContent = reference ? 'Show the reference' : 'Compare with a reference';
     clearButton.disabled = locked;
     fileInput.disabled = locked;
     progress.hidden = !controller;
 
     if (!controller) {
-      const hints = [notice];
+      const hints = [notice, reference && missing < samples.length && `${pairs ? 'Full merge compared' : 'Compared'} with ${reference.name}.`];
       if (outdated) hints.push(`Inputs changed after ${count(outdated, 'sample was', 'samples were')} analyzed. Analyze again before downloading.`);
       else if (missing && missing < samples.length) hints.push(`The ZIP covers the finished samples and lists ${missing} without a result.`);
       status.textContent = hints.filter(Boolean).join(' ');
@@ -332,6 +373,12 @@ export function attachBatchPanel({
     list.scrollIntoView({ block: 'start', behavior: 'instant' });
     keepRowVisible(opened);
     focusRow(opened);
+  });
+
+  referenceButton.addEventListener('click', async () => {
+    const sample = opened?.result ? opened : samples.find(({ result }) => result);
+    if (sample !== shown) await open(sample, false);
+    if (sample === shown) showReference();
   });
 
   // ---- Editing the list ----
@@ -501,6 +548,7 @@ export function attachBatchPanel({
         return { inputs, result: await analyze(request, signal) };
       },
       onChange(sample, index) {
+        if (sample.state === 'done') comparisonOf(sample, true);
         updateRow(sample);
         keepRowVisible(sample);
         if (sample === opened) refresh();
@@ -538,7 +586,8 @@ export function attachBatchPanel({
     const now = new Date();
     const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
     try {
-      download(createZip(batchFiles(samples, { created: now, settings, primers }), now), `SangerAnalyst-batch-${date}.zip`, 'application/zip');
+      const files = batchFiles(samples, { created: now, settings, primers, reference, compare: sample => comparisonOf(sample, true) });
+      download(createZip(files, now), `SangerAnalyst-batch-${date}.zip`, 'application/zip');
     } catch (error) {
       setStatus(error.message, true);
     }
@@ -567,8 +616,10 @@ export function attachBatchPanel({
     saveEdits(edits) {
       if (!shown || shown !== opened) return;
       shown.edits = new Map([...edits].map(([id, changes]) => [id, new Map(changes)]));
+      comparisonOf(shown, true);
       updateRow(shown);
     },
+    setReference,
     // Analyses that a problem report may be about: the open sample and the failed ones.
     requestIds() {
       const ids = [opened, ...samples].map((sample, i) => sample?.requestId || (i === 0 && sample?.result?.analysis?.request_id));

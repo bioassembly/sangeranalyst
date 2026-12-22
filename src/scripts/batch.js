@@ -3,6 +3,8 @@
 import { extractCleanFasta, isChromatogramName, withoutExtension, wrapFastaSeq } from './sequtils.js';
 import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge } from './results.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
+import { compareToReference } from './reference.js';
+import { isConfirmed, matchPercent, referenceDifferencesTsv, unmatchedBases } from './referenceReport.js';
 
 export const MAX_SAMPLES = 96;
 
@@ -298,14 +300,31 @@ export function sampleFacts(sample) {
   if (status !== 'assembled') return { ...facts, candidate: size('full') };
   const { consensus_strict: strict, consensus_full: full } = result.outputs;
   const conflicts = result.alignment ? assemblyOutputView(result.alignment, 'consensus_strict').conflicts : outputConflictSites(strict, full);
-  return { ...facts, strict: size('strict'), full: size('full'), primerTrimmed, conflicts: conflicts.available ? conflicts.rows.length : null };
+  const primary = extractCleanFasta(strict).seq, coded = extractCleanFasta(result.outputs.consensus_strict_iupac).seq;
+  const mixed = result.reads ? [...coded].filter((base, i) => base !== primary[i]).length : null; // Older servers do not check this.
+  return { ...facts, strict: size('strict'), full: size('full'), primerTrimmed, mixed, conflicts: conflicts.available ? conflicts.rows.length : null };
+}
+
+// Compare everything that was sequenced: the full merge, or the primary calls of a single
+// read. The high-confidence part alone would hide a change outside the overlap. A comparison
+// is null when the reference does not match. Without a validated sequence, the result is null.
+export function compareSample(sample, reference) {
+  const id = { assembled: 'full', 'single read': 'readF' }[sampleStatus(sample)];
+  if (!id) return null;
+  const { seq } = extractCleanFasta(outputFasta(sample.result, id, sample.edits.get(id)));
+  if (!seq) return null;
+  const comparison = compareToReference(seq, reference);
+  return { id, comparison, unmatched: comparison && unmatchedBases(comparison, reference, seq.length) };
 }
 
 // ==================== EXPORT ====================
 const SUMMARY_COLUMNS = [
   'sample', 'fasta_id', 'status', 'forward_or_single_file', 'reverse_file',
-  'high_confidence_bases', 'high_confidence_n', 'conflicts', 'full_merge_bases', 'full_merge_n',
+  'forward_or_single_kept_bases', 'forward_or_single_mean_phred', 'reverse_kept_bases', 'reverse_mean_phred',
+  'overlap_compared_bases', 'overlap_identity_percent',
+  'high_confidence_bases', 'high_confidence_n', 'conflicts', 'mixed_bases_in_both_reads', 'full_merge_bases', 'full_merge_n',
   'primer_trimmed_bases', 'primer_trimmed_n', 'single_read_bases', 'single_read_n', 'unvalidated_merge_bases',
+  'reference_compared_bases', 'reference_identity_percent', 'reference_differences', 'reference_unmatched_bases',
   'manual_edits', 'warnings', 'message', 'folder', 'request_id',
 ];
 
@@ -336,10 +355,13 @@ function sampleFiles({ result, edits }) {
 
 // Build every file in the batch ZIP. Combined FASTAs hold validated assemblies and single
 // reads; a pair that failed the overlap check only appears in separate, labeled files.
-export function batchFiles(samples, { created = new Date(), settings = null, primers = null } = {}) {
+export function batchFiles(samples, {
+  created = new Date(), settings = null, primers = null,
+  reference = null, compare = sample => compareSample(sample, reference),
+} = {}) {
   const names = exportNames(samples);
   const combined = new Map();
-  const files = [], rows = [], records = [];
+  const files = [], rows = [], records = [], comparisons = [];
   const addRecord = (path, header, fasta) => {
     const record = `>${header}\n${wrapFastaSeq(extractCleanFasta(fasta).seq)}\n`;
     combined.set(path, (combined.get(path) || '') + record);
@@ -353,21 +375,31 @@ export function batchFiles(samples, { created = new Date(), settings = null, pri
     const validated = status !== 'overlap not validated';
     const folder = result ? `${validated ? 'samples' : 'overlap-not-validated'}/${name}/` : '';
     const contents = result ? sampleFiles(sample) : [];
+    const header = id => [name, RESULT_LABELS[id].replace(/^forward-primary$/, 'single-read'),
+      edits.get(id)?.size && 'edited', !validated && 'overlap-not-validated'].filter(Boolean).join(' ');
     for (const { id, name: file, data, fasta } of contents) {
       files.push({ path: folder + file, data });
       const isRead = Boolean(READ_DIRECTIONS[id]);
       if (!fasta || id.endsWith('Mixed') || isRead !== (status === 'single read')) continue;
-      const label = RESULT_LABELS[id].replace(/^forward-primary$/, 'single-read');
-      const edited = edits.get(id)?.size ? ' edited' : '';
-      addRecord(combinedPath(id, validated), `${name} ${label}${edited}${validated ? '' : ' overlap-not-validated'}`, data);
+      addRecord(combinedPath(id, validated), header(id), data);
     }
+    const { id: comparedId, comparison, unmatched } = (reference && result && compare(sample)) || {};
+    if (comparison) comparisons.push({ name: header(comparedId), reference, comparison });
 
     const [first, second] = sample.reads;
     const analysis = result?.analysis;
     const size = part => [facts[part]?.bases, facts[part]?.uncalled];
+    const quality = direction => [result?.reads?.[direction]?.kept, result?.reads?.[direction]?.mean_phred];
+    const overlap = result?.overlapCheck;
     rows.push([
-      sample.name, name, status, first.name, second?.name, ...size('strict'), facts.conflicts, ...size('full'),
-      ...size('primerTrimmed'), ...size('read'), facts.candidate?.bases, facts.edits || '',
+      sample.name, name, status, first.name, second?.name, ...quality('forward'), ...quality('reverse'),
+      overlap?.informative, overlap?.informative ? matchPercent(overlap.matches, overlap.informative) : '',
+      ...size('strict'), facts.conflicts, facts.mixed, ...size('full'),
+      ...size('primerTrimmed'), ...size('read'), facts.candidate?.bases,
+      ...(comparison ? [comparison.identity.compared, matchPercent(comparison.identity.matches, comparison.identity.compared),
+        comparison.differences.filter(isConfirmed).length, unmatched]
+        : ['', '', reference && result && (comparedId ? 'no match' : 'not compared'), '']),
+      facts.edits || '',
       result?.warnings.join(' | '), sample.message, folder, analysis?.request_id,
     ]);
     records.push({
@@ -379,6 +411,8 @@ export function batchFiles(samples, { created = new Date(), settings = null, pri
       inputs: Object.fromEntries((second ? ['forward', 'reverse'] : ['forward']).map((direction, index) =>
         [second ? direction : 'single', { filename: sample.reads[index].name, sha256: analysis?.inputs?.[direction]?.sha256 }])),
       parameters: result?.request.settings,
+      read_quality: result?.reads,
+      overlap_check: overlap,
       warnings: result?.warnings,
       manual_edits: facts.edits ? Object.fromEntries([...edits].filter(([, changes]) => changes.size).map(([id, changes]) => {
         const { seq } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
@@ -398,11 +432,13 @@ export function batchFiles(samples, { created = new Date(), settings = null, pri
     created_at: created.toISOString(),
     settings,
     primers,
+    reference: reference ? { name: reference.name, bases: reference.sequence.length, circular: reference.circular, sha256: reference.hash } : undefined,
     missing: records.filter(({ folder }) => !folder).map(({ sample, status }) => ({ sample, status })),
     samples: records,
   };
   return [
     { path: 'summary.tsv', data: tsvTable([SUMMARY_COLUMNS, ...rows]) },
+    ...(reference ? [{ path: 'reference-differences.tsv', data: referenceDifferencesTsv(comparisons) }] : []),
     ...COMBINED_PATHS.filter(path => combined.has(path)).map(path => ({ path, data: combined.get(path) })),
     { path: 'manifest.json', data: `${JSON.stringify(manifest, null, 2)}\n` },
     ...files,

@@ -59,7 +59,7 @@ function postedFields(request) {
 }
 
 // Answer from the uploaded bases, never from the file name.
-function analysis({ fileF, fileR, primerF, ...fields }, { rejected = false } = {}) {
+function analysis({ fileF, fileR, primerF, ...fields }, { rejected = false, untrimmed = false } = {}) {
   const length = fileF.bases.length;
   const [first, last] = fields.trimF ? fields.trimF.split(':').map(Number) : [1, length];
   const full = fileF.bases.slice(first - 1, last);
@@ -82,17 +82,18 @@ function analysis({ fileF, fileR, primerF, ...fields }, { rejected = false } = {
     consensus_strict: fasta('Consensus_Strict', strict, '\n# High confidence report\n'),
     consensus_full: fasta('Consensus', full, '\n# Full merge report\n'),
     read_reverse: fasta('Reverse_Read', fileR.bases, '\n# Read report\n'), read_reverse_iupac: fasta('Reverse_Read_IUPAC', fileR.bases),
-    ...(primerF && { primer_trim: fasta('Consensus_primer_trimmed', full.slice(10), '\n# Forward primer anchored span [1 - 10].\n') }),
+    ...(primerF && { primer_trim: untrimmed ? fasta('Consensus_primer_trimmed', full, '\n# Forward primer fallback: no match.\n')
+      : fasta('Consensus_primer_trimmed', full.slice(10), '\n# Forward primer anchored span [1 - 10].\n') }),
   });
   const view = (start, end) => ({ span: start < end ? [start, end] : null, notes: [] });
   Object.assign(response.summary, {
     trim_r: [0, fileR.bases.length, fileR.bases.length], orientation: 'revcomp', overlap_passed: !rejected,
     alignment: {
       schema_version: 1, forward: full, reverse: full, overlap_span: [0, full.length], conflicts: [],
-      primer_sites: primerF ? { forward: [0, 10], reverse: null } : null,
+      primer_sites: primerF && !untrimmed ? { forward: [0, 10], reverse: null } : null,
       outputs: {
         consensus_full: view(0, full.length), consensus_strict: rejected ? view(0, 0) : view(2, full.length - 2),
-        primer_trim: primerF ? view(10, full.length) : undefined,
+        primer_trim: primerF ? view(untrimmed ? 0 : 10, full.length) : undefined,
       },
     },
   });
@@ -570,3 +571,53 @@ test('the sample list fits a phone and keeps its table meaning', () => withPage(
     assert.ok(box.height >= 40 && box.width >= 44 && box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box));
   }
 }, { width: 390, height: 844 }));
+
+test('one reference checks all samples, including those analyzed later', () => withPage(async page => {
+  await mockApi(page, name => ({ rejected: name === 'P4_27F.ab1', untrimmed: true }));
+  const other = 'TTGCGCAATCGGATCCTAGGCATTAGCGGCTATCCAAGTGGCATTCGAGCATCGGTAACT';
+  await page.getByLabel('Forward primer (optional)').fill('CCCCCCCCCC');
+  await startBatch(page, [...pair(1), ...pair(2), ...pair(4), upload('Half.ab1', bases(2) + other), upload('Other.ab1', other)]);
+  const referenceButton = page.locator('#batchReferenceBtn');
+  assert.equal(await referenceButton.isDisabled(), true, 'nothing to compare yet');
+  await analyzeAll(page);
+  await button(page, 'Compare with a reference').click();
+  await page.waitForFunction(() => document.activeElement.id === 'referenceText');
+  assert.match(await page.locator('#batchSampleTitle').textContent(), /^Half /, 'opens a sample so the reference can be added');
+  assert.match(await page.locator('#referenceSection').textContent(), /also checks the other samples in the list/);
+
+  // A primer trim that changed nothing cannot be compared, so the button moves to another tab.
+  await openSample(page, 'P1');
+  await page.getByRole('tab', { name: 'Primer trimmed', exact: true }).click();
+  assert.equal(await page.locator('#referenceSection').isVisible(), false);
+  await button(page, 'Compare with a reference').click();
+  await page.waitForFunction(() => document.activeElement.id === 'referenceText');
+  assert.equal(await page.getByRole('tab', { name: 'Full merge', exact: true }).getAttribute('aria-selected'), 'true');
+
+  const reference = bases(2).replace('CATGC', 'CACGC') + [...other + other].reverse().join(''); // The flank matches no sample.
+  await page.getByLabel('Reference sequence').fill(`>Expected insert\n${reference}`);
+  await button(page, 'Compare').click();
+  const line = name => row(page, name).locator('.batch-result > div').last().textContent();
+  await page.waitForFunction(() => document.querySelectorAll('#batchTable tbody tr').length === [...document.querySelectorAll('.batch-result')].filter(cell => cell.textContent.includes('Reference: ')).length);
+  assert.equal(await line('P2'), 'Reference: 1 difference in 62 bases');
+  assert.equal(await line('P1'), 'Reference: 2 differences in 61 bases');
+  assert.equal(await line('Other'), 'Reference: no match');
+  assert.equal(await line('P4'), 'Reference: not compared');
+  assert.equal(await line('Half'), 'Reference: 1 difference in 63 bases, 59 bases not matched', 'one base of the flank matches by chance');
+  assert.match(await page.locator('#batchStatus').textContent(), /Full merge compared with Expected insert\./);
+
+  await addFiles(page, pair(3));
+  await page.locator('#batchAnalyzeBtn').click();
+  await batchStatus(page, /1 of 1 sample analyzed/);
+  assert.match(await line('P3'), /^Reference: \d differences? in \d\d bases$/);
+  const { files, summary } = await downloadZip(page);
+  assert.deepEqual(summary.map(({ sample, reference_differences }) => [sample, reference_differences]).sort(),
+    [['Half', '1'], ['Other', 'no match'], ['P1', '2'], ['P2', '1'], ['P3', summary.find(({ sample }) => sample === 'P3').reference_differences], ['P4', 'not compared']]);
+  assert.equal(summary.find(({ sample }) => sample === 'Half').reference_unmatched_bases, '59');
+  assert.match(files['reference-differences.tsv'], /^P2 full-merge\tExpected insert\t[0-9a-f]{64}\tsame\tsubstitution\t25\t25\tC\tT\t25\t25$/m);
+
+  await openSample(page, 'P2');
+  assert.equal(await page.locator('#referenceName').textContent(), 'Expected insert');
+  await button(page, 'Use another reference').click();
+  assert.equal(await page.locator('#batchTable').getByText('Reference: ').count(), 0);
+  assert.equal(await button(page, 'Compare with a reference').isEnabled(), true);
+}));

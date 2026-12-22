@@ -739,7 +739,10 @@ viewEditTraces.addEventListener('click', () => {
 });
 
 // ==================== REFERENCE COMPARISON ===================
-const referencePanel = attachReferencePanel({ inspect: inspectFastaBase, download: triggerTextDownload });
+const referencePanel = attachReferencePanel({
+  inspect: inspectFastaBase, download: triggerTextDownload,
+  onChange: reference => batchPanel.setReference(reference),
+});
 
 // Compare the sequences of a tab exactly as they are exported, including manual edits.
 function showReferenceComparison(id) {
@@ -842,6 +845,7 @@ function updateReadMode() {
   const single = singleReadMode.checked, batch = batchMode.checked;
   document.getElementById('singleReadUpload').hidden = !single;
   document.getElementById('pairedReads').hidden = single || batch;
+  document.getElementById('referenceBatchNote').hidden = !batch;
   for (const el of [document.getElementById('readDropHint'), analyzeBtn, loadDemoBtn]) el.hidden = batch;
   updateAnalyzeButton();
   setStatus('');
@@ -1189,6 +1193,8 @@ async function requestAnalysis(request, signal) {
       overlapPassed: data.summary?.overlap_passed,
       readWindows: { forward: data.summary?.trim_f, reverse: data.summary?.trim_r, primerTrim: data.summary?.trim_read_primer },
       readPrimerSites: data.summary?.read_primer_sites,
+      reads: data.summary?.reads, // Quality facts per read. Older servers omit these two.
+      overlapCheck: data.summary?.overlap_check,
       peakCandidates: data.summary?.secondary_peak_candidates,
       alignment: readAssemblyAlignment(data.summary, data.outputs),
     };
@@ -1459,6 +1465,11 @@ batchPanel = attachBatchPanel({
     if (!next) setResultActions(runState.isFresh());
   },
   setStatus,
+  showReference() {
+    // A primer trim that changed nothing has no comparison of its own.
+    if (document.getElementById('referenceSection').hidden) selectResultTab('full');
+    referencePanel.focus();
+  },
   showSample: showBatchSample,
   async readInputs() {
     return { primers: { forward: await readPrimer('F'), reverse: await readPrimer('R') }, settings: readSettings() };

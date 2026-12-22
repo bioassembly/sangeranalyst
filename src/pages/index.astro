@@ -74,6 +74,7 @@ const readTabs = [
               <div class="batch-head-actions">
                 <button class="result-btn" id="batchStopBtn" type="button" hidden>Stop</button>
                 <button class="result-btn result-btn-primary" id="batchDownloadBtn" type="button" disabled>Download all (.zip)</button>
+                <button class="result-btn" id="batchReferenceBtn" type="button" disabled>Compare with a reference</button>
                 <button class="result-btn" id="batchClearBtn" type="button">Remove all</button>
               </div>
             </div>
@@ -530,7 +531,7 @@ const readTabs = [
         </section>
         <section id="referenceSection" class="reference-section" aria-labelledby="referenceHeading" hidden>
           <h4 id="referenceHeading" class="result-title">Compare with a reference</h4>
-          <p class="small">See where the selected sequence differs from a reference. The reference stays in your browser, and your result does not change.</p>
+          <p class="small">See where the selected sequence differs from a reference. The reference stays in your browser, and your result does not change.<span id="referenceBatchNote" hidden> It also checks the other samples in the list, except pairs that failed the overlap check.</span></p>
           <form id="referenceForm">
             <label for="referenceText">Reference sequence</label>
             <textarea id="referenceText" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste FASTA, GenBank, or plain DNA" aria-describedby="referenceLimits"></textarea>

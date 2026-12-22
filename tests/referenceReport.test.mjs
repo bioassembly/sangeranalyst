@@ -51,7 +51,7 @@ test('alignment rows count down on the opposite strand and mark every kind of co
   const code = { A: 'R', G: 'R', C: 'Y', T: 'Y' }[bases[150]];
   const observed = `${bases.slice(80, 100)}${swap(bases[100])}${bases.slice(101, 150)}${code}${bases.slice(151, 170)}N${bases.slice(171, 200)}${bases.slice(265, 340)}`;
   const comparison = compareToReference(reverseComplement(observed), reference);
-  const text = referenceReportText({ comparison, reference, referenceHash: 'hash', name: 'Sample', sequence: observed, warning: '' });
+  const text = referenceReportText({ comparison, reference: { ...reference, hash: 'hash' }, name: 'Sample', sequence: observed, warning: '' });
   assert.match(text, /on the opposite strand\. Changes are written in the direction of the reference\./);
   assert.match(text, /Differences: 1 substitution, 1 deletion\nNot counted as differences: 1 mixed base, 1 uncalled base\n/);
   const blocks = text.split('\n\n').filter(block => block.startsWith('reference ')).map(block => block.trimEnd().split('\n'));
@@ -76,7 +76,7 @@ test('a span across the origin of a circular reference names both parts', () => 
 test('exported tables join comparisons and neutralize spreadsheet formulas', () => {
   const comparison = { reversed: true, differences: [
     { type: 'insertion', reference: '', observed: 'GAT', referenceStart: 5, referenceEnd: 6, sequenceStart: 7, sequenceEnd: 9 }] };
-  const entry = name => ({ name, reference: { name: '@SUM(A1)\tx' }, referenceHash: 'abc', comparison });
+  const entry = name => ({ name, reference: { name: '@SUM(A1)\tx', hash: 'abc' }, comparison });
   assert.deepEqual(referenceDifferencesTsv([entry('one'), entry('=two')]).split('\n'), [
     'sequence\treference\treference_sha256\tstrand\ttype\treference_start\treference_end\treference_bases\tsequence_bases\tsequence_start\tsequence_end',
     "one\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9",

@@ -39,10 +39,9 @@ export function countDifferences(differences, types = CONFIRMED) {
   }).filter(Boolean).join(', ');
 }
 
-/** Identity over compared bases. It only reads 100% when every compared base matches. */
-export function formatIdentity({ matches, compared }) {
-  return `${(Math.floor(1000 * matches / compared) / 10).toFixed(1)}%`;
-}
+/** Percentage of matches. It only reads 100.0 when every compared base matches. */
+export const matchPercent = (matches, compared) => (Math.floor(1000 * matches / compared) / 10).toFixed(1);
+export const formatIdentity = ({ matches, compared }) => `${matchPercent(matches, compared)}%`;
 
 /** Where the two sequences align, and whether the sequence reads the other strand. */
 export function describeSpan({ referenceSpan, sequenceSpan, reversed }, reference) {
@@ -52,18 +51,28 @@ export function describeSpan({ referenceSpan, sequenceSpan, reversed }, referenc
     + (reversed ? ' on the opposite strand. Changes are written in the direction of the reference.' : ' on the same strand.');
 }
 
-/** Limits of a comparison that the reader should know about. */
-export function comparisonNotes({ referenceSpan, sequenceSpan, reversed, repeated }, reference, sequenceLength) {
-  const notes = [], unmatched = [];
+// Ends of the sequence that are not part of the match. `beyond` names the end of a linear
+// reference that the sequence runs past. Without it, the bases differ from the reference.
+function unalignedEnds({ referenceSpan, sequenceSpan, reversed }, reference, sequenceLength) {
   const ends = [[1, sequenceSpan[0], reversed ? 'end' : 'start'], [sequenceSpan[1] + 1, sequenceLength, reversed ? 'start' : 'end']];
-  for (const [first, last, side] of ends) {
-    if (first > last) continue;
+  return ends.filter(([first, last]) => first <= last).map(([first, last, side]) => {
     const atEdge = side === 'start' ? referenceSpan[0] === 0 : referenceSpan[1] === reference.sequence.length;
-    if (atEdge && !reference.circular) notes.push(`Beyond the ${side} of the reference: FASTA ${range(first, last)}.`);
-    else unmatched.push(range(first, last));
-  }
+    return { first, last, beyond: atEdge && !reference.circular ? side : '' };
+  });
+}
+
+/** Number of bases that belong to neither the match nor an overhang past the reference. */
+export function unmatchedBases(comparison, reference, sequenceLength) {
+  return unalignedEnds(comparison, reference, sequenceLength).reduce((sum, { first, last, beyond }) => sum + (beyond ? 0 : last - first + 1), 0);
+}
+
+/** Limits of a comparison that the reader should know about. */
+export function comparisonNotes(comparison, reference, sequenceLength) {
+  const ends = unalignedEnds(comparison, reference, sequenceLength);
+  const notes = ends.filter(({ beyond }) => beyond).map(({ first, last, beyond }) => `Beyond the ${beyond} of the reference: FASTA ${range(first, last)}.`);
+  const unmatched = ends.filter(({ beyond }) => !beyond).map(({ first, last }) => range(first, last));
   if (unmatched.length) notes.unshift(`Not matched to the reference: FASTA ${unmatched.join(' and ')}.`);
-  if (repeated) notes.push('Another part of the reference matches almost as well as this one.');
+  if (comparison.repeated) notes.push('Another part of the reference matches almost as well as this one.');
   return notes;
 }
 
@@ -121,14 +130,14 @@ export function renderDifferenceRows(differences) {
 }
 
 /** Comparison with its differences and alignment as plain text. */
-export function referenceReportText({ comparison, reference, referenceHash, name, sequence, warning }) {
+export function referenceReportText({ comparison, reference, name, sequence, warning }) {
   const { differences, identity } = comparison;
   const other = countDifferences(differences, ['mixed', 'uncalled']);
   return [
     'SangerAnalyst reference comparison', '',
     `Sequence: ${name} (${formatNumber(sequence.length)} bases)`,
     `Reference: ${reference.name} (${formatNumber(reference.sequence.length)} bases${reference.circular ? ', circular' : ''})`,
-    `Reference SHA-256: ${referenceHash}`,
+    `Reference SHA-256: ${reference.hash}`,
     describeSpan(comparison, reference),
     `Identity: ${formatIdentity(identity)} (${formatNumber(identity.matches)} of ${formatNumber(identity.compared)} compared bases)`,
     `Differences: ${countDifferences(differences) || 'none'}`,
@@ -149,8 +158,8 @@ export function referenceReportText({ comparison, reference, referenceHash, name
 export function referenceDifferencesTsv(entries) {
   const header = ['sequence', 'reference', 'reference_sha256', 'strand', 'type', 'reference_start', 'reference_end',
     'reference_bases', 'sequence_bases', 'sequence_start', 'sequence_end'];
-  const rows = entries.flatMap(({ name, reference, referenceHash, comparison }) => comparison.differences.map(difference => [
-    name, reference.name, referenceHash, comparison.reversed ? 'opposite' : 'same', difference.type, difference.referenceStart, difference.referenceEnd,
+  const rows = entries.flatMap(({ name, reference, comparison }) => comparison.differences.map(difference => [
+    name, reference.name, reference.hash, comparison.reversed ? 'opposite' : 'same', difference.type, difference.referenceStart, difference.referenceEnd,
     difference.reference, difference.observed, difference.sequenceStart, difference.sequenceEnd,
   ]));
   return tsvTable([header, ...rows]);

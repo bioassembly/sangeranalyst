@@ -28,11 +28,12 @@ function statistic(label, value, detail) {
 }
 
 /**
- * inspect(tab, position, base, button) opens a FASTA base in the chromatograms and
- * download(text, filename) saves a file. show() receives the sequences of the
- * selected tab as { tab, warning, sequences: [{ target, label, name, sequence }] }.
+ * inspect(tab, position, base, button) opens a FASTA base in the chromatograms,
+ * download(text, filename) saves a file, and onChange(reference) follows the chosen
+ * reference. show() receives the sequences of the selected tab as
+ * { tab, warning, sequences: [{ target, label, name, sequence }] }.
  */
-export function attachReferencePanel({ inspect, download }) {
+export function attachReferencePanel({ inspect, download, onChange }) {
   const section = byId('referenceSection'), form = byId('referenceForm'), textInput = byId('referenceText'), fileInput = byId('referenceFile');
   const error = byId('referenceError'), choice = byId('referenceSequence'), summary = byId('referenceSummary'), resultBox = byId('referenceResult');
   const tableButton = byId('downloadReferenceTable'), textButton = byId('downloadReferenceText');
@@ -106,16 +107,24 @@ export function attachReferencePanel({ inspect, download }) {
     for (const input of [textInput, fileInput]) input.removeAttribute('aria-invalid');
   }
 
-  function load(text, fallbackName, input) {
+  function setReference(next) {
+    reference = next;
+    if (selection) show(selection);
+    onChange(reference);
+  }
+
+  async function load(text, fallbackName, input) {
     clearError();
-    try { reference = parseReference(text, fallbackName); }
+    let next;
+    try { next = parseReference(text, fallbackName); }
     catch (problem) { showError(problem.message, input); return; }
-    byId('referenceName').textContent = reference.name;
-    byId('referenceSize').textContent = `${formatNumber(reference.sequence.length)} bases${reference.circular ? ', circular' : ''}`;
+    next.hash = await sha256(new TextEncoder().encode(next.sequence));
+    byId('referenceName').textContent = next.name;
+    byId('referenceSize').textContent = `${formatNumber(next.sequence.length)} bases${next.circular ? ', circular' : ''}`;
     form.hidden = true;
     form.reset();
     byId('referenceLoaded').hidden = false;
-    if (selection) show(selection);
+    setReference(next);
     byId('referenceLoaded').focus({ preventScroll: true });
   }
 
@@ -127,7 +136,7 @@ export function attachReferencePanel({ inspect, download }) {
 
   async function loadFile(file) {
     if (file.size > MAX_FILE_BYTES) showError('Reference files must be no larger than 5 MB.', fileInput);
-    else load(await file.text(), file.name.replace(/\.[^.]+$/, ''), fileInput);
+    else await load(await file.text(), file.name.replace(/\.[^.]+$/, ''), fileInput);
     fileInput.value = ''; // Let the same file be chosen again after it was corrected.
   }
   fileInput.addEventListener('change', () => { if (fileInput.files[0]) loadFile(fileInput.files[0]); });
@@ -142,10 +151,9 @@ export function attachReferencePanel({ inspect, download }) {
   });
 
   byId('changeReference').addEventListener('click', () => {
-    reference = null;
     byId('referenceLoaded').hidden = true;
     form.hidden = false;
-    if (selection) show(selection);
+    setReference(null);
     textInput.focus();
   });
 
@@ -158,14 +166,16 @@ export function attachReferencePanel({ inspect, download }) {
     inspect(selection.tab, position, shown.sequence[position - 1], button);
   });
 
-  async function save(build, extension) {
-    const item = shown;
-    if (!item || !enabled) return;
-    item.reference.hash ??= await sha256(new TextEncoder().encode(item.reference.sequence));
-    download(build({ ...item, referenceHash: item.reference.hash }), `${item.name}-vs-${sampleSlug(item.reference.name).slice(0, 40)}.${extension}`);
+  function save(build, extension) {
+    if (shown && enabled) download(build(shown), `${shown.name}-vs-${sampleSlug(reference.name).slice(0, 40)}.${extension}`);
   }
   tableButton.addEventListener('click', () => save(item => referenceDifferencesTsv([item]), 'tsv'));
   textButton.addEventListener('click', () => save(referenceReportText, 'txt'));
 
-  return { show, setEnabled };
+  function focus() {
+    section.scrollIntoView({ block: 'start', behavior: 'instant' });
+    (reference ? byId('referenceLoaded') : textInput).focus({ preventScroll: true });
+  }
+
+  return { show, setEnabled, focus };
 }

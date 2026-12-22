@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  arrangeSamples, batchFiles, clearResult, createSample, exportNames, filesFromEntries, isServerUnavailable,
+  arrangeSamples, batchFiles, clearResult, compareSample, createSample, exportNames, filesFromEntries, isServerUnavailable,
   orderReads, pairName, pairReads, repeatedNames, runSamples, sampleFacts, sampleStatus,
 } from '../src/scripts/batch.js';
 import { tsvTable } from '../src/scripts/outputs.js';
+import { readAssemblyAlignment } from '../src/scripts/results.js';
+import { parseReference } from '../src/scripts/reference.js';
 import { createZip } from '../src/scripts/zip.js';
 
 const file = name => ({ name });
@@ -292,8 +294,16 @@ test('result facts describe the exported sequence, including manual edits', () =
   assert.equal(sampleStatus(pair), 'assembled');
   assert.deepEqual(sampleFacts(pair), {
     status: 'assembled', warnings: ['Check.'], edits: 0, strict: { bases: 8, uncalled: 1 }, full: { bases: 10, uncalled: 3 },
-    primerTrimmed: { bases: 4, uncalled: 1 }, conflicts: 1,
+    primerTrimmed: { bases: 4, uncalled: 1 }, conflicts: 1, mixed: null,
   });
+  // Newer servers send the alignment with its conflicts, and compare the mixed bases of both reads.
+  const { outputs } = pair.result, span = (start, end) => ({ span: [start, end], notes: [] });
+  const alignment = readAssemblyAlignment({ alignment: {
+    schema_version: 1, forward: 'ACGTACGTNN', reverse: 'ACATCCGTNN', overlap_span: [0, 10], conflicts: [{ column: 2 }, { column: 4 }, { column: 9 }],
+    outputs: { consensus_strict: span(0, 8), consensus_full: span(0, 10), primer_trim: span(1, 5) },
+  } }, outputs);
+  const { conflicts, mixed } = sampleFacts({ ...pair, result: { ...pair.result, alignment, reads: {} } });
+  assert.deepEqual([conflicts, mixed], [2, 0]);
   pair.edits.set('strict', new Map([[3, 'G']]));
   assert.deepEqual(sampleFacts(pair).strict, { bases: 8, uncalled: 0 });
   assert.equal(sampleFacts(pair).edits, 1);
@@ -378,6 +388,45 @@ test('the export keeps unvalidated assemblies, failures and single reads apart',
   assert.deepEqual([manifest.samples[0].request_id, manifest.samples[0].software.revision], ['id-Good', 'abc']);
   assert.deepEqual(Object.keys(manifest.samples[2].inputs), ['single']);
   assert.doesNotThrow(() => createZip(files));
+});
+
+test('the summary compares every finished sample with one reference and reports read quality', () => {
+  const insert = 'GATTACAGGCTTAACGTCCATGCAAGTTCAGGTACCTTGACCGTA', changed = insert.replace('CATGC', 'CACGC');
+  const samples = [
+    analyzed('Same', { strict: insert, full: insert }),
+    // The change lies outside the validated overlap.
+    analyzed('Changed', { strict: changed.slice(25), full: changed }),
+    analyzed('Other', { single: true, full: 'TTGCGCAATCGGATCCTAGGCATTAGCGGCTATCCAAGTGGCA' }),
+    analyzed('Rejected', { overlapPassed: false, full: insert }),
+    analyzed('Broken', { message: 'No.' }),
+    analyzed('Half', { single: true, full: insert + 'TTGCGCAATCGGATCCTAGGCATTAGCGG' }),
+  ];
+  samples[1].edits.set('full', new Map([[1, 'C']]));
+  const [{ result }] = samples;
+  result.outputs.consensus_strict_iupac = fasta('Consensus_Strict_IUPAC', insert.replace('CATGC', 'CAYGC'));
+  result.reads = { forward: { kept: 700, mean_phred: 48.2 }, reverse: { kept: 650, mean_phred: 40 } };
+  result.overlapCheck = { status: 'passed', informative: 300, matches: 299, p_value: 0 };
+  const reference = { ...parseReference(`>Insert 1\nACCTGA${insert}GGATCC`), hash: 'abc' };
+  // Manual edits count, as in the exported FASTA. Bases that match nothing are counted on their own.
+  assert.deepEqual(samples.map(sample => compareSample(sample, reference)?.comparison?.differences.length), [0, 2, undefined, undefined, undefined, 0]);
+  assert.deepEqual(samples.map(sample => compareSample(sample, reference)?.unmatched), [0, 0, null, undefined, undefined, 29]);
+
+  const contents = byPath(batchFiles(samples, { reference }));
+  const [header, ...rows] = contents.get('summary.tsv').split('\n').slice(0, -1).map(line => line.split('\t'));
+  const column = name => rows.map(row => row[header.indexOf(name)]);
+  assert.deepEqual(column('reference_compared_bases'), ['45', '45', '', '', '', '45']);
+  assert.deepEqual(column('reference_identity_percent'), ['100.0', '95.5', '', '', '', '100.0']);
+  assert.deepEqual(column('reference_differences'), ['0', '2', 'no match', 'not compared', '', '0']);
+  assert.deepEqual(column('reference_unmatched_bases'), ['0', '0', '', '', '', '29']);
+  assert.deepEqual(column('mixed_bases_in_both_reads').slice(0, 3), ['1', '', '']); // The second result comes from an older server.
+  assert.deepEqual(['forward_or_single_kept_bases', 'forward_or_single_mean_phred', 'reverse_kept_bases', 'reverse_mean_phred',
+    'overlap_compared_bases', 'overlap_identity_percent'].map(name => column(name)[0]), ['700', '48.2', '650', '40', '300', '99.6']);
+  assert.deepEqual(contents.get('reference-differences.tsv').split('\n').slice(1), [
+    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t7\t7\tG\tC\t1\t1',
+    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t27\t27\tT\tC\t21\t21', '',
+  ]);
+  assert.deepEqual(JSON.parse(contents.get('manifest.json')).reference, { name: 'Insert 1', bases: 57, circular: false, sha256: 'abc' });
+  assert.equal(byPath(batchFiles(samples)).has('reference-differences.tsv'), false);
 });
 
 test('a primer trim that changes nothing is reported without a second copy of the sequence', () => {
