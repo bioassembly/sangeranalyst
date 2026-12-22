@@ -23,8 +23,10 @@ https://bioassembly.github.io/sangeranalyst
 
 ## ✨ Features
 
-- **Input chromatograms** — forward/reverse traces appear immediately on file selection or **Try demo data**, with zoom, pan, quality shading and secondary-peak markers. Typical-peak scaling keeps neighboring peaks readable; **Fit all peaks** reveals full heights. Select a marker or choose a peak to inspect its bases and original-signal ratio. Traces work without the analysis API. Secondary-peak markers appear after Analyze and refilter locally when trimming or threshold settings change.
+- **Input chromatograms** — forward/reverse traces appear immediately on file selection or **Try demo data**, with zoom, pan, quality shading and secondary-peak markers. Typical-peak scaling keeps neighboring peaks readable; **Fit all peaks** reveals full heights. Select a marker or choose a peak to inspect its bases and original-signal ratio. Paired traces line up the way the analysis aligns them. **Save image** exports the visible part as a PNG for figures. Traces work without the analysis API. Secondary-peak markers appear after Analyze and refilter locally when trimming or threshold settings change.
 - **Single-read analysis.** Turn on **Single chromatogram**. The read tabs show primary calls and add **With ambiguity codes** when a secondary peak changes a FASTA base. Click a highlighted base to inspect it in the chromatogram. **Primer trimmed read** uses the same display for the bases kept by primers.
+- **Multiple samples.** Turn on **Multiple samples** and add up to 96 samples as files or a folder. Forward and reverse files are paired by name. Review each sample and download all results as one ZIP.
+- **Reference comparison.** Paste or upload a reference below the results to list substitutions, insertions, and deletions. Each difference opens the chromatograms at that base. In a batch, one reference checks all assembled samples and single reads.
 - **Manual read ranges.** Open **Manual trimming** above the chromatograms and slide either blue edge to adjust the kept bases. Drag elsewhere on a trace to pan. **Reset Trimming Regions** restores Mott trimming.
 - **Consensus edits.** Open **Edit consensus bases** below a consensus FASTA. Choose a position and replacement base, or restore the automatic call. Copy, download, and BLAST use the edited FASTA. The analysis report lists the changes alongside the original evidence.
 - **Final read alignment** — consensus tabs bring together the final FASTA, alignment, and exports, with mismatch, gap, mixed-base, and `N` highlighting. Select a conflict to inspect the corresponding chromatogram bases.
@@ -36,7 +38,7 @@ https://bioassembly.github.io/sangeranalyst
 - **Clean FASTA & Full Report exports** — High-Confidence Consensus, Full Merge, and conditional Primer-Trimmed Consensus each provide **Copy FASTA** / **Download `.fasta`** (strict FASTA for BLAST/SnapGene/Biopython) alongside **Copy Report** / **Download Report (`.txt`)**; IUPAC ambiguity bases are highlighted strictly on sequence lines.
 - **Demo dataset** — **Try demo data** button loads the bundled control files instantly.
 - **Remembered settings.** The browser saves the Mott cutoff, minimum Phred score, and secondary-peak threshold. **Reset to defaults** restores all three.
-- **Mobile-friendly** — responsive layout, FAQ accordion, tooltips, and inline validation (5 MB per `.ab1`, ABIF signature check).
+- **Mobile-friendly** — responsive layout, FAQ accordion, tooltips, and inline validation (`.ab1` or `.abi`, 5 MB per file, ABIF signature check).
 
 ---
 
@@ -64,7 +66,7 @@ These files are available in the **`public/demo/`** directory of this repository
 Visit **https://bioassembly.github.io/sangeranalyst**
 
 ### **2. Upload Input Files**
-For a consensus, choose the forward and reverse `.ab1` files. Turn on **Single chromatogram** to show one **Chromatogram (.ab1)** field. Optional primers work in either mode. Switching modes keeps the files you chose in each mode and the primers you entered.
+For a consensus, choose the forward and reverse `.ab1` files. Turn on **Single chromatogram** to show one **Chromatogram (.ab1)** field. Optional primers work in either mode. Switching modes keeps the files you chose in each mode and the primers you entered. For more than one sample, see [Analyzing multiple samples](#-analyzing-multiple-samples).
 
 ### **3. Adjust Processing Settings (Optional)**  
 The default values are Mott `0.1`, minimum Phred `20`, and secondary peak `33%`. Use **Reset to defaults** in **Analysis settings** to restore them.
@@ -108,7 +110,46 @@ Click an `N` in the FASTA view to inspect its chromatogram positions when the re
 
 **Overlap validation failed** means the overlap did not meet the criteria for High confidence. Full Merge and Primer-Trimmed FASTAs stay available when they contain sequence. Separate warning boxes flag failed overlap, all-`N` sequences, and results supported mostly by one read. The downloadable report gives the overlap details and notes identical uploads, which supply evidence from one read.
 
+If an analysis fails on the server, the message gives a request ID such as `1a2b3c4d`. **Report Problems** offers to include it, so the failure can be found in the server log.
+
 Earlier design proposals are recorded in the [results interface plan](docs/UI_IMPROVEMENT_PLAN.md).
+
+---
+
+## 📦 Analyzing Multiple Samples
+
+1. Turn on **Multiple samples**. Select all chromatograms, or drop files or a folder. A list holds up to 96 samples.
+2. Check the pairs. Files pair when their names differ only in the read direction, such as `S1_F.ab1` and `S1_R.ab1`, or `Colony_1F.ab1` and `Colony_1R.ab1`. Primer names such as `27F` and `1492R` work as well. **Check both files** marks a pair that matched only part of the name. Use **⇄**, **Split**, and **Pair** to correct the list. A file without a partner runs as a single read.
+3. Add primers or change settings if needed. They apply to every sample.
+4. Click **Analyze samples**. Samples run one at a time. You can stop, continue later, and retry failed samples without repeating the finished ones.
+5. Click **Open** to review a sample. Each sample keeps its own manual trimming and consensus edits.
+6. Click **Download all (.zip)**.
+
+| In the ZIP | Contents |
+| --- | --- |
+| `summary.tsv` | One row per sample: status, read quality, overlap, sequence lengths, conflicts, mixed bases, and warnings. |
+| `high-confidence-consensus.fasta`, `full-merge.fasta`, and similar files | One FASTA per result type, with a record for each sample. |
+| `overlap-not-validated-full-merge.fasta` and similar files | Candidate assemblies that failed the overlap check. The other combined FASTAs leave them out. |
+| `reference-differences.tsv` | Differences from the reference, if you added one. |
+| `samples/`, `overlap-not-validated/` | The FASTAs and reports of each sample. Pairs that failed the overlap check have their own folder. |
+| `manifest.json` | Settings, primers, input checksums, and software versions. |
+
+Results stay in the open browser tab. Download them before you close it.
+
+---
+
+## 🧬 Comparing with a Reference
+
+Below the results, open **Compare with a reference**. Paste or upload FASTA, GenBank, or plain DNA with 20 to 1,000,000 bases. Either strand works, and a circular GenBank map can be crossed at its origin. The comparison runs in your browser. It follows the selected tab and your manual edits, and it never changes a result.
+
+- The table lists each change in the direction of the reference, with its position in both sequences. An insertion **after 280** lies between reference bases 280 and 281.
+- **Identity** covers bases that are called in both sequences. Gaps do not lower it. Mixed bases and `N` are listed separately and do not count as differences.
+- In a repeat, insertions and deletions are placed as far as possible towards the end of the reference, following the [HGVS 3′ rule](https://hgvs-nomenclature.org/stable/recommendations/general/).
+- In a batch, the list compares each sample's Full merge, or the primary calls of a single read. Pairs that failed the overlap check are not compared. Check a difference outside the overlap in the chromatogram, because only one read covers it.
+- Bases at the ends that do not fit the reference are listed as not matched. They are not part of the identity or the differences.
+- Placement becomes unreliable below about 70% identity. A sequence that matches no better than chance is reported as not matching.
+
+Download the differences as a table (`.tsv`) or the full comparison as text.
 
 ---
 
@@ -145,14 +186,7 @@ The earlier milestones are based on the commit history. The `v1.3.0` tag identif
 | `1.1.0` | `c74f0a1` | Interactive chromatograms, peak inspection, and coverage maps. |
 | `1.2.0` | `2682f69` | Assembly evidence, links to original trace bases, prefilled BLAST, and single-site primer matching. |
 | `1.3.0` | `v1.3.0` | Single-read analysis, read FASTAs, manual trimming, consensus edits, and a reset for analysis settings. |
-
----
-
-## 🛠️ Roadmap (To-Do Next)
-
-- 🧭 **Reference mapping** — align consensus to a reference and highlight differences.  
-- 📦 **Batch processing** — analyze multiple samples at once.
-- 📈 **Viewer enhancements** — consistent orientation and quality preview across analysis routes.
+| Next | | Batch analysis, reference comparison, mixed bases confirmed by both reads, chromatogram images, and traces aligned like the analysis. |
 
 ---
 

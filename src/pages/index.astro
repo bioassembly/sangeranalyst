@@ -599,7 +599,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Use Applied Biosystems <code>.ab1</code> chromatograms. Turn on <strong>Single chromatogram</strong> to upload one read. For a consensus, upload the forward and reverse reads. Optional primers can be uploaded as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or pasted in.</p>
+            <p>Use Applied Biosystems <code>.ab1</code> or <code>.abi</code> chromatograms. Turn on <strong>Single chromatogram</strong> to upload one read. For a consensus, upload the forward and reverse reads. Optional primers can be uploaded as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or pasted in.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -636,6 +636,24 @@ const readTabs = [
           </summary>
           <div class="faq-answer">
             <p>Yes. With ~900 bp reads sharing ~300 bp of overlap, the High-Confidence Consensus covers the validated overlap while the Full Merge reconstructs the entire ~1,500 bp span. Primer trimming then yields the longest methodologically reliable sequence.</p>
+          </div>
+        </details>
+        <details class="faq-item">
+          <summary>
+            Can I analyze several samples at once?
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="faq-answer">
+            <p>Yes. Turn on <strong>Multiple samples</strong> and add up to 96 samples as files or a folder. Forward and reverse files are paired by name. You can review each sample and download all FASTAs, reports, and a summary table as one ZIP.</p>
+          </div>
+        </details>
+        <details class="faq-item">
+          <summary>
+            Can I compare my sequence with a reference?
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="faq-answer">
+            <p>Yes. Below the results, paste or upload a FASTA or GenBank reference. The page lists every substitution, insertion, and deletion with links to the chromatograms. In a batch, one reference checks all assembled samples and single reads. The reference stays in your browser.</p>
           </div>
         </details>
         <details class="faq-item">
