@@ -170,11 +170,13 @@ let lastId = 0;
 
 // `reads` holds the forward file and optional reverse file. A single file runs as one read.
 export function createSample(reads, name, locked = false) {
-  return { id: ++lastId, name, renamed: false, reads, locked, note: '', state: 'waiting', message: '', result: null, inputs: null, edits: new Map() };
+  return clearResult({ id: ++lastId, name, renamed: false, reads, locked, note: '' });
 }
 
+// `requestId` finds a failed analysis in the server log. `unanswered` marks a sample whose
+// last request got no answer.
 export function clearResult(sample) {
-  Object.assign(sample, { state: 'waiting', message: '', result: null, inputs: null, edits: new Map() });
+  return Object.assign(sample, { state: 'waiting', message: '', requestId: '', unanswered: false, result: null, inputs: null, edits: new Map() });
 }
 
 // Add files to the list, completing one-file samples when their mate arrives.
@@ -253,15 +255,14 @@ export async function runSamples(samples, { send, signal, onChange = () => {}, e
     onChange(sample, index);
     try {
       const { result, inputs } = await send(sample);
-      Object.assign(sample, { state: 'done', result, inputs, edits: new Map() });
+      Object.assign(clearResult(sample), { state: 'done', result, inputs });
     } catch (error) {
       if (signal.aborted || isServerUnavailable(error)) {
-        Object.assign(sample, before);
+        Object.assign(sample, before, { unanswered: !signal.aborted });
         onChange(sample, index);
         return signal.aborted ? { outcome: 'stopped' } : { outcome: 'paused', message: errorMessage(error) };
       }
-      clearResult(sample);
-      Object.assign(sample, { state: 'failed', message: errorMessage(error) });
+      Object.assign(clearResult(sample), { state: 'failed', message: errorMessage(error), requestId: error.requestId ?? '' });
     }
     onChange(sample, index);
   }

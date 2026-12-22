@@ -14,6 +14,7 @@ import {
 } from './sequtils.js';
 import { createRunState } from './runstate.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, outputFasta, outputName, outputReport } from './outputs.js';
+import { attachBatchPanel } from './batchPanel.js';
 import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
 
 const runState = createRunState();
@@ -71,7 +72,6 @@ function setPrimerMode(target, mode) {
   const label = document.getElementById(`primer${target}-label`);
   const btn = document.querySelector(`.toggle-btn[data-target="${target}"]`);
   if (!fileInput || !textInput) return;
-  invalidateResults();
 
   if (mode === 'text') {
     fileInput.style.display = 'none';
@@ -86,6 +86,7 @@ function setPrimerMode(target, mode) {
     if (label) label.htmlFor = `primer${target}-file`;
     if (btn) btn.textContent = '✍';
   }
+  invalidateResults(); // Batch mode compares the changed fields with each result.
 }
 
 function isPrimerFileMode(target) {
@@ -103,9 +104,9 @@ document.querySelectorAll('.toggle-btn').forEach(btn => {
 document.querySelectorAll('.reset-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.target;
-    invalidateResults();
     document.getElementById(`primer${target}-file`).value = '';
     document.getElementById(`primer${target}-text`).value = '';
+    invalidateResults();
   });
 });
 
@@ -170,13 +171,22 @@ const traceSection = document.getElementById('traceSection');
 const traceMeta = document.getElementById('traceMeta');
 const tracePeakSelect = document.getElementById('tracePeakSelect');
 const singleReadMode = document.getElementById('singleReadMode');
+const batchMode = document.getElementById('batchMode');
 const inputF = document.getElementById('fileF');
 const inputR = document.getElementById('fileR');
 const inputSingle = document.getElementById('fileSingle');
 let tracePeaks = new Map();
+// The open batch sample keeps its reads here, so the single and paired fields keep theirs.
+const batchReads = [{ files: [] }, { files: [] }];
+let batchPanel = null;
 
 function activeReadInputs() {
+  if (batchMode.checked) return batchReads.filter(({ files }) => files.length > 0);
   return singleReadMode.checked ? [inputSingle] : [inputF, inputR];
+}
+
+function showsSingleRead() {
+  return activeReadInputs().length === 1;
 }
 
 function updateTracePeakDetail(key, focus = false) {
@@ -187,7 +197,7 @@ function updateTracePeakDetail(key, focus = false) {
   prompt.hidden = Boolean(peak);
   if (!peak) return;
   tracePeakSelect.value = key;
-  const label = singleReadMode.checked ? 'Read' : `${peak.direction} read`;
+  const label = showsSingleRead() ? 'Read' : `${peak.direction} read`;
   document.getElementById('tracePeakPosition').textContent = `${label}, base ${peak.position}`;
   document.getElementById('tracePrimaryBase').textContent = peak.primaryBase;
   document.getElementById('tracePrimaryBase').dataset.base = peak.primaryBase;
@@ -207,7 +217,7 @@ function updateTracePeaks(peaks) {
   tracePeaks = new Map(peaks.map(peak => [peak.key, peak]));
   tracePeakSelect.replaceChildren(new Option('Choose a peak', ''));
   for (const peak of peaks) {
-    const label = singleReadMode.checked ? 'Read' : `${peak.direction} read`;
+    const label = showsSingleRead() ? 'Read' : `${peak.direction} read`;
     tracePeakSelect.add(new Option(`${label} ${peak.position}: ${peak.primaryBase} / ${peak.secondaryBase}`, peak.key));
   }
   document.getElementById('tracePeakInspector').hidden = peaks.length === 0;
@@ -294,7 +304,7 @@ function refreshTrimControls(resetInputs = false) {
       first.max = last.max = read.length;
       first.removeAttribute('aria-invalid');
       setInlineError(first.id, null);
-      row.querySelector('legend').textContent = singleReadMode.checked ? 'Chromatogram read' : key === 'F' ? 'Forward read' : 'Reverse read';
+      row.querySelector('legend').textContent = showsSingleRead() ? 'Chromatogram read' : key === 'F' ? 'Forward read' : 'Reverse read';
     }
     status.hidden = !draft;
     if (draft && validManualRange(draft)) {
@@ -488,15 +498,24 @@ uploadSection?.addEventListener('dragleave', () => {
   dragDepth = Math.max(0, dragDepth - 1);
   if (dragDepth === 0) uploadSection.classList.remove('drag-active');
 });
+// Anywhere else, the browser would open a dropped file in place of this page and lose the results.
+for (const type of ['dragover', 'drop']) {
+  window.addEventListener(type, e => {
+    if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files') || e.target.closest?.('input[type="file"]:enabled')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  });
+}
 uploadSection?.addEventListener('drop', async (e) => {
   dragDepth = 0;
   uploadSection.classList.remove('drag-active');
   if (busy) { e.preventDefault(); return; }
+  if (batchMode.checked) { batchPanel.drop(e); return; }
   const dropped = [...(e.dataTransfer?.files || [])];
   if (!dropped.length) return;
 
   const ab1Files = dropped.filter(f => AB1_RE.test(f.name));
-  if (!ab1Files.length) return; // allow native drop if not .ab1
+  if (!ab1Files.length) return; // a primer file input takes a FASTA by itself
   e.preventDefault();
   setBusyState(true);
   try {
@@ -695,6 +714,7 @@ function saveBaseEdit(base) {
   renderConsensusFasta(editorOutput, runState.result);
   renderConflictControls(editorOutput);
   updateBaseEditor();
+  if (batchMode.checked) batchPanel.saveEdits(manualEdits);
 }
 
 editPosition.addEventListener('input', updateBaseEditor);
@@ -759,7 +779,7 @@ function clearResultTraceReview() {
   traceReturnTarget = null;
 }
 
-function invalidateResults() {
+function markResultsStale() {
   const hadResult = runState.result !== null;
   runState.invalidate();
   clearResultTraceReview();
@@ -768,6 +788,11 @@ function invalidateResults() {
     document.getElementById('staleResultNotice').hidden = false;
     setResultActions(false);
   }
+}
+
+function invalidateResults() {
+  markResultsStale();
+  if (batchMode.checked) batchPanel.inputsChanged();
 }
 
 function setResultActions(enabled) {
@@ -788,16 +813,28 @@ function updateAnalyzeButton() {
 }
 
 function updateReadMode() {
-  const single = singleReadMode.checked;
+  const single = singleReadMode.checked, batch = batchMode.checked;
   document.getElementById('singleReadUpload').hidden = !single;
-  document.getElementById('pairedReads').hidden = single;
+  document.getElementById('pairedReads').hidden = single || batch;
+  for (const el of [document.getElementById('readDropHint'), analyzeBtn, loadDemoBtn]) el.hidden = batch;
   updateAnalyzeButton();
   setStatus('');
   traceViewer.setPeakCandidates(null);
   traceSection.style.display = 'none';
-  refreshTraces();
+  batchPanel?.setActive(batch);
+  if (!batch) refreshTraces();
 }
-singleReadMode.addEventListener('change', updateReadMode);
+// At most one switch is on. Results belong to one mode, so entering or leaving batch mode hides them.
+singleReadMode.addEventListener('change', () => {
+  if (batchMode.checked) resultsBox.style.display = 'none';
+  batchMode.checked = false;
+  updateReadMode();
+});
+batchMode.addEventListener('change', () => {
+  singleReadMode.checked = false;
+  resultsBox.style.display = 'none';
+  updateReadMode();
+});
 updateReadMode();
 
 function setBusyState(next) {
@@ -807,6 +844,7 @@ function setBusyState(next) {
   updateAnalyzeButton();
   uploadSection.setAttribute('aria-busy', String(next));
   if (next) setResultActions(false);
+  batchPanel?.setBusy(next);
 }
 
 function fieldError(input, message) {
@@ -1006,9 +1044,10 @@ document.getElementById('traceReset').addEventListener('click', () => {
   updateTracePeakDetail('');
 });
 
-function renderResults(result) {
+function renderResults(result, edits = new Map()) {
   clearResultTraceReview();
   manualEdits.clear();
+  for (const [id, changes] of edits) manualEdits.set(id, new Map(changes));
   resultTraceViews.clear();
   editorOutput = null;
   const { outputs, alignment, overlapPassed } = result;
@@ -1075,7 +1114,8 @@ function renderResults(result) {
   resultsBox.style.display = 'block';
 }
 
-async function submitAnalysis(request, requestId) {
+// Send one request and check the response without changing the page, so batch runs can use it.
+async function requestAnalysis(request, signal) {
   const { files, primers, settings } = request;
   const form = new FormData();
   if (files.forward) form.append('fileF', files.forward);
@@ -1084,14 +1124,16 @@ async function submitAnalysis(request, requestId) {
   if (primers.reverse) form.append('primerR', primers.reverse);
   for (const [key, value] of Object.entries(settings)) form.append(key, String(value));
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 60000);
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort);
+  const timeoutId = setTimeout(abort, 60000);
   try {
     const resp = await fetch(BACKEND_URL, { method: 'POST', body: form, signal: controller.signal });
     if (!resp.ok) {
       let msg = resp.status === 413 ? 'The upload is too large. Check the file limits.' : `Server returned ${resp.status}. Please try again.`;
       try { msg = (await resp.json()).error || msg; } catch { /* non-JSON server response */ }
       if (resp.status === 500) msg = 'Analysis failed on the server. Check your chromatograms and try again.';
-      throw new Error(msg);
+      throw Object.assign(new Error(msg), { status: resp.status });
     }
     const data = await resp.json();
     if (!data.outputs || typeof data.outputs !== 'object') throw new Error('The server returned no analysis outputs. Please try again.');
@@ -1103,23 +1145,32 @@ async function submitAnalysis(request, requestId) {
         throw new Error('The server did not apply the manual read range. Reset the trimming regions or retry with an updated server.');
       }
     }
-    const alignment = readAssemblyAlignment(data.summary, data.outputs);
-    if (!runState.complete(requestId, {
+    return {
       request, outputs: data.outputs, warnings: Array.isArray(data.warnings) ? data.warnings : [],
       analysis: data.analysis || null,
       orientation: data.summary?.orientation || null,
       overlapPassed: data.summary?.overlap_passed,
       readWindows: { forward: data.summary?.trim_f, reverse: data.summary?.trim_r, primerTrim: data.summary?.trim_read_primer },
       readPrimerSites: data.summary?.read_primer_sites,
-      alignment,
-    })) return false;
-    traceViewer.setPeakCandidates(data.summary?.secondary_peak_candidates);
-    document.getElementById('tracePeakStatus').hidden = data.summary?.secondary_peak_candidates?.schema_version === 1;
-    renderResults(runState.result);
-    return true;
+      peakCandidates: data.summary?.secondary_peak_candidates,
+      alignment: readAssemblyAlignment(data.summary, data.outputs),
+    };
   } finally {
     clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', abort);
   }
+}
+
+function showResult(result, edits) {
+  traceViewer.setPeakCandidates(result.peakCandidates);
+  document.getElementById('tracePeakStatus').hidden = result.peakCandidates?.schema_version === 1;
+  renderResults(result, edits);
+}
+
+async function submitAnalysis(request, requestId) {
+  if (!runState.complete(requestId, await requestAnalysis(request))) return false;
+  showResult(runState.result);
+  return true;
 }
 
 function analysisErrorMessage(error) {
@@ -1137,6 +1188,27 @@ uploadSection.addEventListener('input', event => {
   }
 });
 uploadSection.addEventListener('change', event => { if (event.target.matches('input')) invalidateResults(); });
+
+function readSettings() {
+  return {
+    mottCutoff: clampNumericInput(mottInput, 0.1),
+    minPhred: Math.round(clampNumericInput(qPhredInput, 20)),
+    secondary_peak_threshold: Math.round(clampNumericInput(secPeakInput, 33)),
+  };
+}
+
+function applySettings(settings) {
+  mottInput.value = settings.mottCutoff;
+  traceViewer.setMottCutoff(settings.mottCutoff);
+  qPhredInput.value = settings.minPhred;
+  secPeakInput.value = settings.secondary_peak_threshold;
+  saveSettings();
+}
+
+function focusInvalidInput() {
+  [...document.querySelectorAll('#uploadSection [aria-invalid="true"], #manualTrimming [aria-invalid="true"]')]
+    .find(input => input.getClientRects().length)?.focus();
+}
 
 analyzeBtn.addEventListener('click', async () => {
   if (analyzeBtn.disabled) return;
@@ -1156,11 +1228,7 @@ analyzeBtn.addEventListener('click', async () => {
     const [fF, fR] = inputs.map(input => input.files[0]);
     const pF = await readPrimer('F');
     const pR = await readPrimer('R');
-    const settings = {
-      mottCutoff: clampNumericInput(mottInput, 0.1),
-      minPhred: Math.round(clampNumericInput(qPhredInput, 20)),
-      secondary_peak_threshold: Math.round(clampNumericInput(secPeakInput, 33)),
-    };
+    const settings = readSettings();
     for (const [file, key] of [[fF, 'F'], [fR, 'R']]) {
       const draft = file && trimDrafts.get(file);
       if (!draft) continue;
@@ -1171,11 +1239,7 @@ analyzeBtn.addEventListener('click', async () => {
       }
       settings[`trim${key}`] = `${draft.first}:${draft.last}`;
     }
-    mottInput.value = settings.mottCutoff;
-    traceViewer.setMottCutoff(settings.mottCutoff);
-    qPhredInput.value = settings.minPhred;
-    secPeakInput.value = settings.secondary_peak_threshold;
-    saveSettings();
+    applySettings(settings);
     const request = {
       files: { forward: fF, ...(fR && { reverse: fR }) },
       filenames: { forward: fF.name, reverse: fR?.name },
@@ -1194,9 +1258,7 @@ analyzeBtn.addEventListener('click', async () => {
     loading.style.display = 'none';
     setBusyState(false);
     setResultActions(runState.isFresh());
-    const invalid = [...document.querySelectorAll('#uploadSection [aria-invalid="true"], #manualTrimming [aria-invalid="true"]')]
-      .find(input => input.getClientRects().length);
-    invalid?.focus();
+    focusInvalidInput();
   }
 });
 
@@ -1273,12 +1335,16 @@ document.getElementById('copyCitationBtn').addEventListener('click', event => {
   });
 });
 
-function triggerTextDownload(content, filename) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+function triggerDownload(content, filename, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a');
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function triggerTextDownload(content, filename) {
+  triggerDownload(content, filename, 'text/plain;charset=utf-8');
 }
 
 for (const [selector, clean, download] of [
@@ -1319,6 +1385,68 @@ document.querySelectorAll('.blast-btn').forEach(button => button.addEventListene
   form.submit();
   form.remove();
 }));
+
+// ==================== BATCH MODE ===================
+// Show a batch sample in the trace and result views. Resolves to true once its result is visible.
+async function showBatchSample(sample) {
+  batchReads.forEach((read, index) => {
+    const file = sample?.reads[index];
+    read.files = file ? [file] : [];
+    traceFiles.set(read, file ?? null);
+  });
+  resultsBox.style.display = 'none';
+  clearResultTraceReview();
+  const refresh = refreshTraces();
+  const generation = traceRefreshGen;
+  await refresh;
+  // Another sample or mode may have been opened while the traces were read.
+  if (generation !== traceRefreshGen || !sample?.result) return false;
+  runState.complete(runState.begin(), sample.result);
+  showResult(runState.result, sample.edits);
+  setResultActions(true);
+  return true;
+}
+
+batchPanel = attachBatchPanel({
+  analyze: requestAnalysis,
+  applyInputs: applySettings,
+  download: triggerDownload,
+  errorMessage: analysisErrorMessage,
+  focusInvalidInput,
+  markStale: markResultsStale,
+  setBusy(next) {
+    setBusyState(next);
+    if (!next) setResultActions(runState.isFresh());
+  },
+  setStatus,
+  showSample: showBatchSample,
+  async readInputs() {
+    return { primers: { forward: await readPrimer('F'), reverse: await readPrimer('R') }, settings: readSettings() };
+  },
+  // Compare inputs without reading primer files again.
+  inputKey() {
+    const primers = ['F', 'R'].map(target => {
+      if (!isPrimerFileMode(target)) return document.getElementById(`primer${target}-text`).value.replace(/\s+/g, '').toUpperCase();
+      const file = document.getElementById(`primer${target}-file`).files[0];
+      return file ? [file.name, file.size, file.lastModified] : '';
+    });
+    return JSON.stringify([readSettings(), primers]);
+  },
+  readRange(file) {
+    const draft = trimDrafts.get(file);
+    if (!draft) return null;
+    if (!validManualRange(draft)) throw new Error(`Open this sample and enter a read range using bases 1 to ${draft.length}.`);
+    return `${draft.first}:${draft.last}`;
+  },
+  // The inputs match the shown result again, so its exports are valid again.
+  restoreResult() {
+    runState.complete(runState.begin(), runState.result);
+    resultsBox.dataset.stale = 'false';
+    document.getElementById('staleResultNotice').hidden = true;
+    setResultActions(true);
+  },
+});
+if (batchMode.checked) updateReadMode();
 
 // ==================== MODALS (FEEDBACK, SUPPORT, DANA QR) ===================
 const reportLink = document.getElementById('reportLink');

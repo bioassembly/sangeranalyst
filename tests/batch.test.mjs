@@ -195,14 +195,14 @@ test('samples run one at a time and a rejected sample does not stop the others',
       peak = Math.max(peak, ++active);
       await new Promise(resolve => setTimeout(resolve, 5));
       active--;
-      if (sample.name === 'b') throw failure('Choose a read range.', { status: 400 });
+      if (sample.name === 'b') throw failure('Choose a read range.', { status: 400, requestId: 'id-b' });
       return { result: { of: sample.name }, inputs: 'key' };
     },
   });
   assert.equal(peak, 1);
   assert.deepEqual(outcome, { outcome: 'finished' });
-  assert.deepEqual(samples.map(({ state, message, result }) => [state, message, result?.of]), [
-    ['done', '', 'a'], ['failed', 'Choose a read range.', undefined], ['done', '', 'c'],
+  assert.deepEqual(samples.map(({ state, message, requestId, result }) => [state, message, requestId, result?.of]), [
+    ['done', '', '', 'a'], ['failed', 'Choose a read range.', 'id-b', undefined], ['done', '', '', 'c'],
   ]);
   assert.deepEqual(seen, ['0 a analyzing', '0 a done', '1 b analyzing', '1 b failed', '2 c analyzing', '2 c done']);
 });
@@ -216,7 +216,9 @@ test('an unreachable server or timeout pauses the batch with later samples untou
       send: async sample => { if (sample.name === 'b') throw error; return { result: {}, inputs: 'key' }; },
     });
     assert.deepEqual(outcome, { outcome: 'paused', message: 'No connection.' });
-    assert.deepEqual(samples.map(sample => sample.state), ['done', 'waiting', 'waiting']);
+    assert.deepEqual(samples.map(sample => [sample.state, sample.unanswered]), [['done', false], ['waiting', true], ['waiting', false]]);
+    await runSamples([samples[1]], { signal: new AbortController().signal, send: async () => ({ result: {}, inputs: 'key' }) });
+    assert.equal(samples[1].unanswered, false);
   }
   assert.equal(isServerUnavailable(failure('Analysis failed on the server.', { status: 500 })), false);
 });

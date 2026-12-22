@@ -343,6 +343,24 @@ test('settings and file edits invalidate exports and BLAST', () => withPage(asyn
   assert.equal(await page.locator('.download-fasta-btn[data-target="strict"]').isDisabled(), true);
 }));
 
+test('a file dropped outside the upload areas never replaces the page', () => withPage(async page => {
+  await demo(page);
+  const prevented = (selector, type, name) => page.locator(selector).evaluate((node, [type, name]) => {
+    const dataTransfer = new DataTransfer();
+    if (name) dataTransfer.items.add(new File(['x'], name));
+    else dataTransfer.setData('text/plain', 'ACGT');
+    const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer });
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, [type, name]);
+  for (const type of ['dragover', 'drop']) {
+    assert.equal(await prevented('#faq', type, 'read.ab1'), true);
+    assert.equal(await prevented('#uploadSection .actions, #uploadSection', type, 'primer.fasta'), true);
+    assert.equal(await prevented('#faq', type), false, 'dragged text keeps working');
+  }
+  assert.equal(await prevented('#primerF-file', 'drop', 'primer.fasta'), false, 'a file input takes the file by itself');
+}));
+
 test('resetting analysis parameters restores saved defaults and updates the trace', () => withPage(async page => {
   await assemble(page);
   const reset = page.getByRole('button', { name: 'Reset to defaults', exact: true });

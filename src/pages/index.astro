@@ -22,10 +22,16 @@ const readTabs = [
   <main>
     <div class="card" aria-labelledby="pageTitle">
       <div class="upload-section" id="uploadSection">
-        <label class="read-mode" for="singleReadMode">
-          <input id="singleReadMode" type="checkbox" role="switch" aria-controls="singleReadUpload pairedReads" autocomplete="off" />
-          Single chromatogram
-        </label>
+        <div class="read-modes">
+          <label class="read-mode" for="singleReadMode">
+            <input id="singleReadMode" type="checkbox" role="switch" aria-controls="singleReadUpload pairedReads" autocomplete="off" />
+            Single chromatogram
+          </label>
+          <label class="read-mode" for="batchMode">
+            <input id="batchMode" type="checkbox" role="switch" aria-controls="batchPanel" autocomplete="off" />
+            Multiple samples
+          </label>
+        </div>
         <div class="drop-slot" id="singleReadUpload" hidden>
           <label for="fileSingle">Chromatogram (.ab1)</label>
           <input id="fileSingle" type="file" accept=".ab1" />
@@ -49,8 +55,40 @@ const readTabs = [
             <input id="fileR" type="file" accept=".ab1" />
           </div>
         </div>
-        <div class="drop-hint">
+        <div class="drop-hint" id="readDropHint">
           Select or drop an <code>.ab1</code> file in each read field.
+        </div>
+        <div id="batchPanel" class="batch-panel" hidden>
+          <div class="drop-slot">
+            <label for="batchFiles">Chromatograms (.ab1)</label>
+            <input id="batchFiles" type="file" accept=".ab1" multiple />
+          </div>
+          <div class="drop-hint">
+            Select all <code>.ab1</code> files, or drop files or a folder here. Forward and reverse files are paired by name.
+          </div>
+          <div id="batchRejected" class="batch-rejected" role="alert" hidden></div>
+          <section id="batchList" class="batch-list" aria-label="Sample list" hidden>
+            <div class="batch-head">
+              <h2 id="batchHeading" tabindex="-1">Samples</h2>
+              <span id="batchCount" class="batch-count"></span>
+              <div class="batch-head-actions">
+                <button class="result-btn" id="batchStopBtn" type="button" hidden>Stop</button>
+                <button class="result-btn result-btn-primary" id="batchDownloadBtn" type="button" disabled>Download all (.zip)</button>
+                <button class="result-btn" id="batchClearBtn" type="button">Remove all</button>
+              </div>
+            </div>
+            <progress id="batchProgress" class="batch-progress" aria-label="Analyzed samples" value="0" max="1" hidden></progress>
+            <p id="batchStatus" class="batch-status" role="status"></p>
+            <div id="batchTableWrap" class="batch-table-wrap">
+              <table id="batchTable" class="batch-table">
+                <caption>Samples and their results</caption>
+                <thead>
+                  <tr><th scope="col">Sample</th><th scope="col">Reads</th><th scope="col">Result</th><th scope="col">Actions</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
         </div>
 
         <div class="row">
@@ -129,6 +167,7 @@ const readTabs = [
 
         <div class="analyze-row">
           <button class="primary" id="analyzeBtn" type="button" disabled>Analyze</button>
+          <button class="primary" id="batchAnalyzeBtn" type="button" disabled hidden>Analyze samples</button>
           <button class="secondary" id="loadDemoBtn" type="button" title="Load the bundled control dataset">Try demo data</button>
         </div>
         <div id="loading" style="display:none; text-align:center; margin-top:20px;">
@@ -137,6 +176,16 @@ const readTabs = [
         </div>
 
         <div id="status" class="small" role="status" style="margin-top:10px;color:var(--muted)"></div>
+      </div>
+
+      <div id="batchSampleBar" class="batch-sample-bar" role="region" aria-labelledby="batchSampleTitle" tabindex="-1" hidden>
+        <p id="batchSampleTitle"></p>
+        <div class="batch-sample-actions">
+          <button class="trace-btn" id="batchRunOpenBtn" type="button">Analyze this sample</button>
+          <button class="trace-btn" id="batchPreviousBtn" type="button" aria-label="Open the previous sample">← Previous</button>
+          <button class="trace-btn" id="batchNextBtn" type="button" aria-label="Open the next sample">Next →</button>
+          <button class="trace-btn" id="batchBackBtn" type="button">Back to samples ↑</button>
+        </div>
       </div>
 
       <div class="trace-section" id="traceSection" style="display:none">
