@@ -269,6 +269,31 @@ test('chromatogram scrollbar reaches the end of the read when zoomed in', () => 
   assert.ok(ticks.some(value => value >= 425), `Expected the end of the 430-column demo alignment; visible ticks: ${ticks}`);
 }));
 
+test('traces follow the analysis range, and a validated overlap settles their orientation', () => withPage(async page => {
+  const label = () => page.locator('#traceLabelR').textContent(), warned = () => page.locator('#traceWarn').isVisible();
+  await demo(page);
+  assert.deepEqual([await label(), await warned()], ['Reverse (reverse-complemented)', false]);
+  await page.getByText('Manual trimming', { exact: true }).click();
+  await page.getByText('Enter base numbers', { exact: true }).click();
+  const forward = page.getByRole('group', { name: 'Forward read' });
+  await forward.getByLabel('First base').fill('1');
+  await forward.getByLabel('Last base').fill('20');
+  assert.equal(await warned(), false, 'the traces stay in place while numbers are typed');
+  await forward.getByLabel('Last base').press('Enter');
+  assert.deepEqual([await label(), await warned()], ['Reverse', true]);
+
+  // The analysis accepted this overlap, so the page must not say the opposite.
+  await page.route(api, route => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: {
+    ...fixture, analysis: { ...fixture.analysis, parameters: { trimF: '1:20' } },
+    summary: { ...fixture.summary, trim_f: [0, 20, 399], trim_r: [7, 397, 397], overlap_passed: true, orientation: 'revcomp' },
+  } }));
+  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await status(page, 'Analysis complete.');
+  assert.deepEqual([await label(), await warned()], ['Reverse (reverse-complemented)', false]);
+  await page.getByRole('button', { name: 'Reset Trimming Regions' }).click();
+  assert.deepEqual([await label(), await warned()], ['Reverse (reverse-complemented)', false]);
+}));
+
 test('mobile chromatograms fit the screen and show readable quality scores', () => withPage(async page => {
   await page.addInitScript(() => {
     const fillText = CanvasRenderingContext2D.prototype.fillText;

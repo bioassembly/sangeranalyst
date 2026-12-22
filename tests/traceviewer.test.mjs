@@ -8,6 +8,7 @@ import {
   parseABIF,
   revcomp,
   alignColumns,
+  placeReads,
   computeMottTrimWindow,
   filterSecondaryPeaks,
   attachTraceViewer,
@@ -208,6 +209,47 @@ test('cached server peaks are filtered without accessing trace channels', () => 
   assert.equal(filterSecondaryPeaks(raw, candidates, 50).length, 0);
   assert.equal(filterSecondaryPeaks(raw, candidates, 1).length, 6);
   assert.equal(filterSecondaryPeaks(raw, [{...candidates[0], percentage:33, ratio:32.999}], 33).length, 0);
+});
+
+// Repeatable random bases, optionally with a different share of A and T.
+function randomBases(length, seed, letters = 'ACGT') {
+  let state = seed, bases = '';
+  for (let i = 0; i < length; i++) {
+    state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0;
+    bases += letters[(state >>> 8) % letters.length];
+  }
+  return bases;
+}
+
+test('placeReads finds short overlaps in both orientations and rejects unrelated reads', () => {
+  for (const letters of ['ACGT', 'AAAATTTTCG']) {
+    const template = randomBases(1340, 11, letters);
+    const forward = template.slice(0, 700), oriented = template.slice(640);
+    // Bases before and after the analysis window must not disturb the alignment.
+    const [before, after] = [randomBases(30, 5, letters), randomBases(250, 6, letters)];
+    const read = bases => ({ bases: before + bases + after, window: [30, 730] });
+    const f = read(forward);
+    for (const [orientation, r] of [['revcomp', read(revcomp(oriented))], ['raw', read(oriented)]]) {
+      const placed = placeReads(f.bases, r.bases, f.window, r.window);
+      assert.equal(placed.orientation, orientation);
+      const start = orientation === 'raw' ? 30 : 250;
+      assert.equal(placed.columns.F[30 + 640], placed.columns.R[start]);
+      assert.equal(placed.columns.F[30 + 699], placed.columns.R[start + 59]);
+      for (const columns of [placed.columns.F, placed.columns.R]) {
+        assert.equal(columns.length, 980);
+        assert.ok(columns.every((column, i) => i === 0 || column > columns[i - 1]));
+      }
+      assert.equal(Math.min(placed.columns.F[0], placed.columns.R[0]), 0);
+      assert.equal(placed.totalCols, Math.max(placed.columns.F.at(-1), placed.columns.R.at(-1)) + 1);
+    }
+    const unrelated = randomBases(700, 23, letters);
+    assert.deepEqual(placeReads(forward, unrelated, [0, 700], [0, 700]), { orientation: 'no_overlap', columns: null });
+    // An overlap that the analysis validated is not judged again. Only two orientations can be drawn.
+    const trusted = placeReads(forward, unrelated, [0, 700], [0, 700], 'raw');
+    assert.deepEqual([trusted.orientation, trusted.columns.R.length], ['raw', 700]);
+    assert.deepEqual(placeReads(forward, unrelated, [0, 700], [0, 700], 'complement'), { orientation: 'complement', columns: null });
+  }
+  assert.deepEqual(placeReads('ACGT', '', [0, 4], [0, 0]), { orientation: 'too_long', columns: null });
 });
 
 test('alignColumns aligns semi-global overlap and attachTraceViewer handles Reverse-only preview', () => {

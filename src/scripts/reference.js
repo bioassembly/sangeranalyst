@@ -318,6 +318,11 @@ function evidenceBits({ reference, sequence }) {
   return bits;
 }
 
+/** Do the aligned rows share more than unrelated sequences would, given the cells that were searched? */
+export function beatsChance(rows, searched) {
+  return hasVariedMatch(rows) && evidenceBits(rows) >= Math.log2(searched / MAX_CHANCE_MATCHES);
+}
+
 // Find the strand and place where the sequence aligns best. The match may still be chance.
 function locate(strands, target, length, linear, neededBits) {
   const size = strands[0].bits.length;
@@ -360,8 +365,8 @@ export function compareToReference(sequence, reference) {
   // Read a circular reference twice, so a sequence can cross its origin.
   const text = linear ? reference.sequence : reference.sequence.repeat(2);
   const strands = [forward, reverseComplement(forward)].map((bases, i) => ({ bases, bits: toBits(bases), reversed: i === 1 }));
-  const neededBits = Math.log2(2 * size * length / MAX_CHANCE_MATCHES);
-  const match = locate(strands, toBits(text), length, linear, neededBits);
+  const searched = 2 * size * length;
+  const match = locate(strands, toBits(text), length, linear, Math.log2(searched / MAX_CHANCE_MATCHES));
   if (!match) return null;
 
   const { strand, steps } = match, { reversed } = strand;
@@ -371,7 +376,7 @@ export function compareToReference(sequence, reference) {
     rows.reference.push(step === 'insertion' ? '-' : text[targetAt++]);
     rows.sequence.push(step === 'deletion' ? '-' : strand.bases[queryAt++]);
   }
-  if (!hasVariedMatch(rows) || evidenceBits(rows) < neededBits) return null;
+  if (!beatsChance(rows, searched)) return null;
   moveGapsRight(rows.reference, rows.sequence);
 
   const span = (start, end) => reversed ? [size - end, size - start] : [start, end];

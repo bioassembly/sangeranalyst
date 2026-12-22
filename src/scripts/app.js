@@ -251,6 +251,7 @@ mottInput.addEventListener('input', () => {
   const v = parseFloat(mottInput.value);
   if (Number.isFinite(v) && v >= 0.001 && v <= 1) traceViewer.setMottCutoff(v);
 });
+mottInput.addEventListener('change', () => alignTraces());
 secPeakInput.addEventListener('input', () => {
   const v = parseFloat(secPeakInput.value);
   if (Number.isFinite(v) && v >= 1 && v <= 100) traceViewer.setSecPeakThreshold(v);
@@ -261,6 +262,7 @@ document.getElementById('resetParametersBtn').addEventListener('click', () => {
   for (const input of settingInputs) input.value = input.defaultValue;
   traceViewer.setMottCutoff(mottInput.value);
   traceViewer.setSecPeakThreshold(secPeakInput.value);
+  alignTraces();
   saveSettings();
   invalidateResults();
 });
@@ -324,6 +326,7 @@ function refreshTrimControls(resetInputs = false) {
 function applyTrimChanges(resetInputs = false) {
   invalidateResults();
   traceViewer.setTrimWindows(refreshTrimControls(resetInputs));
+  if (resetInputs) alignTraces(); // A typed range is complete with its change event.
 }
 
 function setResizedTrimRange(key, first, last) {
@@ -346,6 +349,7 @@ for (const row of trimRows) {
     applyTrimChanges();
   }
   row.addEventListener('input', update);
+  row.addEventListener('change', () => alignTraces());
 }
 
 resetTrimmingRegions.addEventListener('click', () => {
@@ -405,28 +409,27 @@ async function refreshTraces() {
   if (fwd?.bases.length) trimReads.F = { file: f, length: fwd.bases.length };
   if (rev?.bases.length) trimReads.R = { file: r, length: rev.bases.length };
   const windows = refreshTrimControls(true);
-  const overlapStats = traceViewer.setData(fwd, rev, f?.name ?? '', r?.name ?? '', windows);
-
+  showPlacement(traceViewer.setData(fwd, rev, f?.name ?? '', r?.name ?? '', windows));
   document.getElementById('traceLabelF').textContent = firstLabel;
-  const labelR = document.getElementById('traceLabelR');
-  if (rev && overlapStats?.revComplemented) {
-    labelR.textContent = 'Reverse (reverse-complemented)';
-  } else if (rev && overlapStats?.orientation === 'raw') {
-    labelR.textContent = 'Reverse (already in forward orientation)';
-  } else {
-    labelR.textContent = 'Reverse';
-  }
-
-  const warn = document.getElementById('traceWarn');
-  if (overlapStats && typeof overlapStats.identity === 'number' && overlapStats.identity < 0.7) {
-    warn.textContent = 'Low identity — these reads may not be from the same template.';
-    warn.style.display = 'block';
-  } else {
-    warn.style.display = 'none';
-  }
   if (notes.length) {
     traceMeta.textContent = (traceMeta.textContent ? traceMeta.textContent + '. ' : '') + notes.join('. ');
   }
+}
+
+function showPlacement({ orientation }) {
+  document.getElementById('traceLabelR').textContent = {
+    revcomp: 'Reverse (reverse-complemented)', raw: 'Reverse (already in forward orientation)',
+  }[orientation] ?? 'Reverse';
+  const warn = document.getElementById('traceWarn');
+  warn.textContent = orientation === 'no_overlap'
+    ? 'These reads have no reliable overlap, so each trace starts at its own first base. Check that they belong to the same sample.' : '';
+  warn.style.display = warn.textContent ? 'block' : 'none';
+}
+
+// Changed analysis windows can change how a pair overlaps. A result with a validated overlap
+// also settles the orientation.
+function alignTraces(result = null) {
+  showPlacement(traceViewer.alignReads(result?.overlapPassed ? result.orientation : null));
 }
 
 async function validateAb1Field(input, triggerRefresh = true) {
@@ -1189,6 +1192,7 @@ async function requestAnalysis(request, signal) {
 }
 
 function showResult(result, edits) {
+  alignTraces(result);
   traceViewer.setPeakCandidates(result.peakCandidates);
   document.getElementById('tracePeakStatus').hidden = result.peakCandidates?.schema_version === 1;
   renderResults(result, edits);

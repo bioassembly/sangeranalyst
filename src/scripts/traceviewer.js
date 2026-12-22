@@ -4,11 +4,14 @@
 // Phred quality bars, live Mott trim shading, secondary-peak markers,
 // an amplitude slider — mirroring the
 // tags the backend pipeline reads (DATA9-12, PLOC2, PBAS2, FWO_1, PCON2).
+import { beatsChance } from './reference.js';
 
 const CHANNEL_COLORS = { A: '#16a34a', C: '#2563eb', G: '#111827', T: '#dc2626' };
 const QUAL_COLORS = { good: '#16a34a', mid: '#eab308', bad: '#dc2626' };
 const COMPLEMENT = { A: 'T', T: 'A', G: 'C', C: 'G', N: 'N' };
 const MAX_ALIGN_CELLS = 4_000_000;
+// The analysis uses the same scores, so both place a pair alike.
+const MATCH = 2, MISMATCH = -2, GAP_OPEN = 8, GAP_EXTEND = 1;
 const MIN_QUALITY_SPACING_PX = 18;
 
 export function revcomp(s) {
@@ -203,75 +206,98 @@ export function filterSecondaryPeaks(rawRead, candidates, thresholdPct, compleme
     }));
 }
 
-// Semi-global (overlap) Needleman-Wunsch: end gaps are free, so the reads
-// align by their true overlap regardless of differing start/end offsets —
-// same semantics as the backend's PairwiseAligner configuration.
+/**
+ * Align two sequences with affine gaps and free ends. Cheaper gaps would prefer a
+ * long chance alignment to a short true overlap.
+ */
 export function alignColumns(a, b) {
   const n = a.length, m = b.length;
   if (n === 0 || m === 0 || n * m > MAX_ALIGN_CELLS) return null;
-  const W = m + 1;
-  const score = new Int32Array((n + 1) * W);
-  const ptr = new Uint8Array((n + 1) * W);
-  for (let j = 1; j <= m; j++) { score[j] = 0; ptr[j] = 3; }
+  const width = m + 1;
+  const best = new Int32Array(width); // Scores of the previous row, replaced from left to right.
+  const gapInB = new Int32Array(width).fill(-GAP_OPEN);
+  const trace = new Uint8Array((n + 1) * width); // Bits 0-1: best move. Bits 2 and 3: that gap continues.
+  let end = { score: 0, i: n, j: 0 };
   for (let i = 1; i <= n; i++) {
-    const row = i * W, prev = row - W;
-    score[row] = 0;
-    ptr[row] = 2;
-    const ai = a.charCodeAt(i - 1);
+    const row = i * width, base = a.charCodeAt(i - 1);
+    let diagonal = 0, left = 0, gapInA = -GAP_OPEN;
     for (let j = 1; j <= m; j++) {
-      const diag = score[prev + j - 1] + (ai === b.charCodeAt(j - 1) ? 3 : -2);
-      const up = score[prev + j] - 3;
-      const left = score[row + j - 1] - 3;
-      let best = diag, p = 1;
-      if (up > best) { best = up; p = 2; }
-      if (left > best) { best = left; p = 3; }
-      score[row + j] = best;
-      ptr[row + j] = p;
+      const up = best[j];
+      let flags = 0;
+      if (gapInB[j] - GAP_EXTEND >= up - GAP_OPEN) { gapInB[j] -= GAP_EXTEND; flags = 4; } else gapInB[j] = up - GAP_OPEN;
+      if (gapInA - GAP_EXTEND >= left - GAP_OPEN) { gapInA -= GAP_EXTEND; flags |= 8; } else gapInA = left - GAP_OPEN;
+      let score = diagonal + (base === b.charCodeAt(j - 1) ? MATCH : MISMATCH), move = 1;
+      if (gapInB[j] > score) { score = gapInB[j]; move = 2; }
+      if (gapInA > score) { score = gapInA; move = 3; }
+      trace[row + j] = flags | move;
+      diagonal = up;
+      best[j] = left = score;
+      if ((i === n || j === m) && score > end.score) end = { score, i, j };
     }
   }
-  // Overlap may end before either sequence's end (e.g. a primer-only 3'
-  // overhang), so start the traceback from the best-scoring cell on the
-  // bottom row or right column.
-  let bi = n, bj = m, bs = score[n * W + m];
-  for (let j = 0; j <= m; j++) if (score[n * W + j] > bs) { bs = score[n * W + j]; bi = n; bj = j; }
-  for (let i = 0; i <= n; i++) if (score[i * W + m] > bs) { bs = score[i * W + m]; bi = i; bj = m; }
 
-  const colOfA = new Int32Array(n);
-  const colOfB = new Int32Array(m);
-  let pathLen = 0, ci = bi, cj = bj;
-  while (ci > 0 || cj > 0) {
-    const p = (ci === 0) ? 3 : (cj === 0) ? 2 : ptr[ci * W + cj];
-    if (p === 1) { ci--; cj--; } else if (p === 2) { ci--; } else { cj--; }
-    pathLen++;
+  // Walk back from the end of the overlap, counting columns down from zero.
+  const colOfA = new Int32Array(n), colOfB = new Int32Array(m);
+  let { i, j } = end, column = 0, openGap = 0;
+  while (i > 0 || j > 0) {
+    const cell = i === 0 ? 3 : j === 0 ? 2 : trace[i * width + j];
+    const move = openGap || cell & 3;
+    column--;
+    if (move !== 3) colOfA[--i] = column;
+    if (move !== 2) colOfB[--j] = column;
+    openGap = (move === 2 && cell & 4) || (move === 3 && cell & 8) ? move : 0;
   }
-  const overhangA = n - bi, overhangB = m - bj;
-  const totalCols = pathLen + Math.max(overhangA, overhangB);
-  let col = pathLen - 1;
-  ci = bi; cj = bj;
-  while (ci > 0 || cj > 0) {
-    const p = (ci === 0) ? 3 : (cj === 0) ? 2 : ptr[ci * W + cj];
-    if (p === 1) { colOfA[ci - 1] = col; colOfB[cj - 1] = col; ci--; cj--; }
-    else if (p === 2) { colOfA[ci - 1] = col; ci--; }
-    else { colOfB[cj - 1] = col; cj--; }
-    col--;
-  }
-  for (let k = 0; k < overhangA; k++) colOfA[bi + k] = pathLen + k;
-  for (let k = 0; k < overhangB; k++) colOfB[bj + k] = pathLen + k;
-  return { colOfA, colOfB, totalCols };
+  const length = -column;
+  const place = (columns, stop) => columns.map((value, at) => length + (at < stop ? value : at - stop));
+  return {
+    colOfA: place(colOfA, end.i), colOfB: place(colOfB, end.j),
+    totalCols: length + Math.max(n - end.i, m - end.j), score: end.score,
+  };
 }
 
-function computeSharedIdentity(seqA, colOfA, seqB, colOfB) {
-  let both = 0, match = 0, i = 0, j = 0;
-  while (i < seqA.length && j < seqB.length) {
-    const ca = colOfA[i], cb = colOfB[j];
-    if (ca === cb) {
-      both++;
-      if (seqA[i] === seqB[j]) match++;
-      i++; j++;
-    } else if (ca < cb) i++;
-    else j++;
-  }
-  return { shared: both, matches: match, identity: both > 0 ? match / both : 0 };
+// The overlap of two aligned sequences as gapped rows, without their overhangs.
+function overlapRows(a, colOfA, b, colOfB) {
+  const start = Math.max(colOfA[0], colOfB[0]), end = Math.min(colOfA.at(-1), colOfB.at(-1));
+  const row = (bases, columns) => {
+    const cells = Array(Math.max(0, end - start + 1)).fill('-');
+    for (const [i, base] of [...bases].entries()) {
+      if (columns[i] >= start && columns[i] <= end) cells[columns[i] - start] = base;
+    }
+    return cells;
+  };
+  return { reference: row(a, colOfA), sequence: row(b, colOfB) };
+}
+
+/**
+ * Place two reads on shared columns like the analysis: align their analysis windows and let
+ * the score decide whether the reverse read needs reverse-complementing. Beyond its window,
+ * a read continues without gaps. Columns are null when the overlap could be chance. An
+ * orientation that the analysis has `validated` needs no further test.
+ */
+export function placeReads(forward, reverse, windowF, windowR, validated = null) {
+  const size = reverse.length, analyzed = forward.slice(...windowF);
+  const candidates = [true, false].map(reversed => {
+    const start = reversed ? size - windowR[1] : windowR[0];
+    const bases = (reversed ? revcomp(reverse) : reverse).slice(start, start + windowR[1] - windowR[0]);
+    return { reversed, start, bases, aligned: alignColumns(analyzed, bases) };
+  });
+  if (candidates.some(({ aligned }) => !aligned)) return { orientation: 'too_long', columns: null };
+  const match = candidates.sort((x, y) => y.aligned.score - x.aligned.score)
+    .find(({ reversed, bases, aligned }) => validated ? validated === (reversed ? 'revcomp' : 'raw')
+      : beatsChance(overlapRows(analyzed, aligned.colOfA, bases, aligned.colOfB), 2 * analyzed.length * bases.length));
+  if (!match) return { orientation: validated ?? 'no_overlap', columns: null };
+
+  const extend = (columns, start, length) => Array.from({ length }, (_, i) => {
+    const at = Math.min(Math.max(i - start, 0), columns.length - 1);
+    return columns[at] + i - start - at;
+  });
+  const F = extend(match.aligned.colOfA, windowF[0], forward.length), R = extend(match.aligned.colOfB, match.start, size);
+  const first = Math.min(F[0], R[0]);
+  return {
+    orientation: match.reversed ? 'revcomp' : 'raw',
+    columns: { F: F.map(column => column - first), R: R.map(column => column - first) },
+    totalCols: Math.max(F.at(-1), R.at(-1)) - first + 1,
+  };
 }
 
 // Piecewise-linear sample<->column mapping through per-base anchors.
@@ -664,7 +690,9 @@ export function attachTraceViewer({
   let rawReads = { F: null, R: null };
   let peakCandidates = { F: [], R: [] };
   let reads = { F: null, R: null };
+  let orientation = 'single';
   let revComplemented = false;
+  let placedWindows = ''; // analysis windows behind the current placement
   let mottCutoff = 0.1;
   let trimWindows = {};
   let secPeakThreshold = 33;
@@ -715,9 +743,10 @@ export function attachTraceViewer({
     view.colsPerPx = initialCols / width;
     view.col = -padding;
     if (!view.originalPositions && reads.F?.colOf && reads.R?.colOf) {
-      const overlapStart = Math.max(reads.F.colOf[0], reads.R.colOf[0]);
-      const overlapEnd = Math.min(reads.F.colOf.at(-1), reads.R.colOf.at(-1));
-      // If a narrow window would contain only one read, start near their
+      const windows = [reads.F, reads.R].map(({ colOf, trimWindow: [start, end] }) => [colOf[start], colOf[end - 1]]);
+      const overlapStart = Math.max(...windows.map(([start]) => start));
+      const overlapEnd = Math.min(...windows.map(([, end]) => end));
+      // If a narrow window would contain only one readable trace, start near their
       // shared region; the scrollbar still reaches the earlier read end.
       if (overlapStart <= overlapEnd && overlapStart >= initialCols - 2) {
         view.col = Math.max(-EDGE_PADDING_COLS, overlapStart - 2);
@@ -790,6 +819,11 @@ export function attachTraceViewer({
     return { forward: resolved.F?.originalPosition ?? null, reverse: resolved.R?.originalPosition ?? null };
   }
 
+  function analysisWindow(key) {
+    const { bases, qual } = rawReads[key];
+    return trimWindows[key] ?? (qual ? computeMottTrimWindow(qual, mottCutoff) : [0, bases.length]);
+  }
+
   function recomputeAnnotations() {
     const strongestAtEachBase = (peaks, index) => {
       const map = new Map();
@@ -803,7 +837,7 @@ export function attachTraceViewer({
       if (!raw) continue;
       const length = raw.bases.length;
       const reversed = key === 'R' && revComplemented;
-      const rawWindow = trimWindows[key] ?? (raw.qual ? computeMottTrimWindow(raw.qual, mottCutoff) : [0, length]);
+      const rawWindow = analysisWindow(key);
       const [start, end] = rawWindow;
       const display = reads[key];
       display.trimWindow = reversed ? [length - end, length - start] : rawWindow;
@@ -838,67 +872,7 @@ export function attachTraceViewer({
     peakCandidates = { F: [], R: [] };
     focusOffsets = { F: 0, R: 0 };
     rawReads = { F: cloneRawRead(fwdInput), R: cloneRawRead(revInput) };
-    const fwd = cloneRawRead(fwdInput);
-    const rev = cloneRawRead(revInput);
-    reads = { F: fwd, R: rev };
-    revComplemented = false;
-
-    const parts = [];
-    let stats = null;
-
-    if (fwd && rev) {
-      const rcBases = revcomp(rev.bases);
-      const alnRc = alignColumns(fwd.bases, rcBases);
-      const alnRaw = alignColumns(fwd.bases, rev.bases);
-
-      if (alnRc) {
-        const statsRc = computeSharedIdentity(fwd.bases, alnRc.colOfA, rcBases, alnRc.colOfB);
-        const statsRaw = alnRaw
-          ? computeSharedIdentity(fwd.bases, alnRaw.colOfA, rev.bases, alnRaw.colOfB)
-          : { shared: 0, matches: -1, identity: 0 };
-
-        // Mirror backend detect_best_orientation: prefer standard revcomp unless
-        // the uploaded reverse read already aligns substantially better raw.
-        const useRaw = alnRaw && statsRaw.matches > statsRc.matches && statsRaw.identity >= 0.65;
-        if (useRaw) {
-          fwd.colOf = alnRaw.colOfA;
-          rev.colOf = alnRaw.colOfB;
-          totalCols = alnRaw.totalCols;
-          revComplemented = false;
-          stats = { shared: statsRaw.shared, identity: statsRaw.identity, revComplemented: false, orientation: 'raw' };
-          parts.push('traces aligned (reverse already in forward orientation)');
-        } else {
-          fwd.colOf = alnRc.colOfA;
-          rev.colOf = alnRc.colOfB;
-          const swapped = {};
-          for (const b of Object.keys(rev.channels)) {
-            swapped[b] = rev.channels[COMPLEMENT[b]] || rev.channels[b];
-          }
-          rev.channels = swapped;
-          rev.bases = rcBases;
-          rev.rawOrderReversed = true;
-          rev.ploc = [...rev.ploc].reverse();
-          if (rev.qual) rev.qual = [...rev.qual].reverse();
-          totalCols = alnRc.totalCols;
-          revComplemented = true;
-          stats = { shared: statsRc.shared, identity: statsRc.identity, revComplemented: true, orientation: 'revcomp' };
-          parts.push('traces aligned');
-        }
-      } else {
-        fwd.colOf = null;
-        rev.colOf = null;
-        totalCols = Math.max(fwd.bases.length, rev.bases.length);
-        stats = { shared: 0, identity: null, revComplemented: false, orientation: 'unaligned' };
-        parts.push('too long to align — shown from each read start');
-      }
-    } else if (fwd || rev) {
-      const only = fwd || rev;
-      only.colOf = null;
-      totalCols = only.bases.length;
-      stats = { shared: 0, identity: null, revComplemented: false, orientation: 'single' };
-    } else {
-      totalCols = 0;
-    }
+    arrangeReads();
 
     // Update DOM display BEFORE fitView() so activeWidth() reads real layout width
     if (canvasF) {
@@ -913,17 +887,63 @@ export function attachTraceViewer({
         canvasR.parentElement.parentElement.style.display = reads.R ? '' : 'none';
       }
     }
+    if (metaEl) metaEl.textContent = '';
+
+    fitView();
+    draw();
+    return { orientation, revComplemented };
+  }
+
+  // Put the reads on shared columns and in the orientation in which they are shown.
+  function arrangeReads(validated) {
+    const fwd = cloneRawRead(rawReads.F), rev = cloneRawRead(rawReads.R);
+    reads = { F: fwd, R: rev };
+    orientation = 'single';
+    revComplemented = false;
+    totalCols = Math.max(fwd?.bases.length ?? 0, rev?.bases.length ?? 0);
+    if (fwd && rev) {
+      const windows = [analysisWindow('F'), analysisWindow('R')];
+      placedWindows = windows.join();
+      const placed = placeReads(fwd.bases, rev.bases, ...windows, validated);
+      ({ orientation } = placed);
+      if (placed.columns) {
+        fwd.colOf = placed.columns.F;
+        rev.colOf = placed.columns.R;
+        totalCols = placed.totalCols;
+      }
+      if (orientation === 'revcomp') {
+        const swapped = {};
+        for (const b of Object.keys(rev.channels)) swapped[b] = rev.channels[COMPLEMENT[b]] || rev.channels[b];
+        rev.channels = swapped;
+        rev.bases = revcomp(rev.bases);
+        rev.rawOrderReversed = true;
+        rev.ploc = [...rev.ploc].reverse();
+        if (rev.qual) rev.qual = [...rev.qual].reverse();
+        revComplemented = true;
+      }
+    }
 
     recomputeAnnotations();
     const fHasOutliers = renderers.F.setRead(fwd);
     const rHasOutliers = renderers.R.setRead(rev);
     if (scaleNote) scaleNote.hidden = !(fHasOutliers || rHasOutliers);
+  }
 
-    if (metaEl) metaEl.textContent = '';
-
-    fitView();
-    draw();
-    return stats;
+  // Place a pair again when its analysis windows changed, or when a result `validated` its
+  // overlap in another orientation. The zoom and the forward bases in view stay.
+  function alignReads(validated = null) {
+    const paired = rawReads.F && rawReads.R;
+    const unchanged = paired && placedWindows === [analysisWindow('F'), analysisWindow('R')].join() && (!validated || validated === orientation);
+    if (paired && !unchanged) {
+      const center = renderers.F.baseAtColumn(view.col + activeWidth() * view.colsPerPx / 2);
+      const column = () => reads.F.colOf?.[center] ?? center;
+      const before = column();
+      arrangeReads(validated);
+      view.col += column() - before;
+      clampView();
+      draw();
+    }
+    return { orientation, revComplemented };
   }
 
   zoomInBtn?.addEventListener('click', () => zoom(1.4, 0.5));
@@ -1095,6 +1115,7 @@ export function attachTraceViewer({
 
   return {
     setData,
+    alignReads,
     setPeakCandidates(candidates) {
       peakCandidates = candidates?.schema_version === 1
         ? { F: candidates.forward || [], R: candidates.reverse || [] } : { F: [], R: [] };
