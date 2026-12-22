@@ -71,7 +71,7 @@ const jsonLd = {
           name: 'Can SangerAnalyst detect heterozygotes or mixed templates?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. Secondary peaks above your threshold that corroborate a forward–reverse disagreement are called as IUPAC ambiguity codes (R, Y, K, M, S, W) in the consensus, following PolyPhred-style mutation-detection practice.',
+            text: 'Yes. Secondary peaks above your threshold that corroborate a forward–reverse disagreement are called as IUPAC ambiguity codes (R, Y, K, M, S, W) in the consensus, following PolyPhred-style mutation-detection practice. Secondary peaks that both reads share are reported in an additional consensus with ambiguity codes.',
           },
         },
         {
@@ -80,6 +80,14 @@ const jsonLd = {
           acceptedAnswer: {
             '@type': 'Answer',
             text: 'Yes. With ~900 bp forward and reverse reads sharing ~300 bp of overlap, the High-Confidence Consensus covers the validated overlap while the Full Merge output reconstructs the entire ~1,500 bp span. Primer trimming then yields the longest methodologically reliable sequence.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Are my chromatograms stored?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'No. The server reads them in memory and never saves them. The results go to your browser, and the server keeps no copy. Its log records settings, read quality, and errors, without sequences or file names.',
           },
         },
         {

@@ -31,6 +31,7 @@ https://bioassembly.github.io/sangeranalyst
 - **Read-coverage maps** — forward and reverse reads share a full-merge coordinate axis. Red boundaries show the region used for consensus, while shading marks excluded regions. Coloured markers identify mismatches, mixed bases, and `NNNN`; white gaps appear only on the affected read.
 - **Primer-binding visualization** — below the primer-trimmed FASTA, the map shows primer sites, gaps, mismatches, and the retained span. Single-read maps use the original chromatogram positions. Paired maps use Full Merge positions.
 - **Quality-weighted consensus.** Mott trimming, automatic read orientation, an overlap check, and mixed-base calls supported by both the reads and secondary-peak evidence.
+- **Mixed bases confirmed by both reads.** When both reads show the same secondary peak, **With ambiguity codes** appears below the consensus as a second FASTA. Click a coded base to see both traces.
 - **Smart upload & primer handling** — drag & drop `.ab1` auto-pairing (`_F`/`_R`, `27F`/`1492R`, etc.), 1-click `⇄` F/R swap, plus FASTA (`.fasta`/`.fa`/`.fna`/`.txt`) or pasted primer sequences (IUPAC accepted, min 10 bases).
 - **Clean FASTA & Full Report exports** — High-Confidence Consensus, Full Merge, and conditional Primer-Trimmed Consensus each provide **Copy FASTA** / **Download `.fasta`** (strict FASTA for BLAST/SnapGene/Biopython) alongside **Copy Report** / **Download Report (`.txt`)**; IUPAC ambiguity bases are highlighted strictly on sequence lines.
 - **Demo dataset** — **Try demo data** button loads the bundled control files instantly.
@@ -73,7 +74,7 @@ The default values are Mott `0.1`, minimum Phred `20`, and secondary peak `33%`.
 
   <img src="public/assets/secondary_peak-min.png" width="96" height="96"/>
 ### **4. Run `Analyze`**  
-Click **Analyze** to generate the FASTAs and reports. The server clears the temporary workspace after each run. Low-confidence paired runs can be kept in a limited archive.
+Click **Analyze** to generate the FASTAs and reports. The server reads your chromatograms in memory and never saves them. It deletes its temporary results before it answers. The server log records settings, read quality, and errors, without sequences or file names.
 
 ### **5. Inspect Results**
 Switch between result tabs to review the FASTAs and reports. With a pair, the consensus tabs also show coverage maps and alignments. Highlighted consensus conflicts take you to the corresponding chromatogram bases.
@@ -99,7 +100,7 @@ Each read tab shows **Primary calls** in the original read orientation. It uses 
 
 The shared **Secondary-peak detection** section follows the selected tab's sequence positions. It distinguishes a completed screen with no detected peaks from partial coverage and unavailable screening. Use the peak picker or a peak marker to inspect the original `.ab1` signal. Changing trimming or the peak threshold updates the trace preview. Run **Analyze** again to update the FASTAs and reports.
 
-Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
+Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. When the reads agree on a base and both show the same secondary peak, the consensus keeps the agreed base and **With ambiguity codes** adds the second one. A peak in only one read is often noise, so it stays in the peak table. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
 
 Click an `N` in the FASTA view to inspect its chromatogram positions when the read data supplies a trace link. Use **Copy FASTA** or **Download .fasta** for a clean sequence, or export the complete text report.
 

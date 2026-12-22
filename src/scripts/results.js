@@ -466,7 +466,7 @@ function conflictButton(markup, site, index) {
 }
 
 // Add trace navigation without changing sequence text or the clean FASTA export.
-export function renderConsensusHtml(fasta, sites = [], uncalled = [], { read = false, edits } = {}) {
+export function renderConsensusHtml(fasta, sites = [], uncalled = [], { read = false, mixed = false, edits } = {}) {
   const byPosition = new Map(sites.map((site, index) => [site.position, { site, index }]));
   const uncalledIndices = new Map(uncalled.map((site, index) => [site.position, index]));
   let position = 0;
@@ -482,8 +482,11 @@ export function renderConsensusHtml(fasta, sites = [], uncalled = [], { read = f
         title="View ${base} at FASTA base ${position} in the chromatogram" aria-label="View ${base} at FASTA base ${position}">${markup}</button>`;
       if (conflict) return conflictButton(markup, conflict.site, conflict.index);
       const index = uncalledIndices.get(position);
-      if (edited) return `<button type="button" class="trace-base" data-edited-position="${position}"
-        title="Review edited base ${position}" aria-label="Review edited base ${position}">${markup}</button>`;
+      if (edited || (mixed && className === 'amb')) {
+        const action = edited ? `Review edited base ${position}` : `Inspect mixed base ${base} at consensus base ${position}`;
+        return `<button type="button" class="trace-base" data-consensus-position="${position}"
+        title="${action}" aria-label="${action}">${markup}</button>`;
+      }
       return index === undefined ? markup : `<button type="button" class="uncalled-base" data-uncalled-index="${index}"
         title="Inspect uncalled base ${position} in chromatograms" aria-label="Inspect uncalled consensus base ${position}">${markup}</button>`;
     }).join('');

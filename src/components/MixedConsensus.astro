@@ -1,0 +1,19 @@
+---
+// Extra FASTA below a consensus, shown when both reads confirm a mixed base. It also has the
+// codes of the consensus itself, where the reads disagree.
+interface Props { target: 'strict' | 'full' | 'primerTrim' }
+const id = `${Astro.props.target}Mixed`;
+---
+
+<section class="read-fasta" aria-labelledby={`${id}Heading`} hidden>
+  <div class="sequence-toolbar">
+    <h5 id={`${id}Heading`} class="alignment-title">With ambiguity codes</h5>
+    <div class="result-controls">
+      <button class="result-btn result-btn-primary copy-fasta-btn" data-target={id} type="button">Copy FASTA</button>
+      <button class="result-btn result-btn-primary download-fasta-btn" data-target={id} type="button">Download .fasta</button>
+    </div>
+  </div>
+  <p class="result-hint">Each code stands for two bases. Either both reads show the same secondary peak, or the reads disagree and a secondary peak supports both bases. Click a code to check its traces.</p>
+  <pre id={id} class="sequence-output" aria-labelledby={`${id}Heading`} tabindex="0"></pre>
+  <ul class="fasta-legend small" id={`${id}Legend`} aria-label="Base highlight legend" hidden></ul>
+</section>

@@ -559,11 +559,13 @@ const RESULT_LABELS = {
   strict: 'high-confidence-consensus', full: 'full-merge', primerTrim: 'primer-trimmed-consensus',
   readF: 'forward-primary', readFMixed: 'forward-iupac', readR: 'reverse-primary', readRMixed: 'reverse-iupac',
   readTrim: 'primer-trimmed-read-primary', readTrimMixed: 'primer-trimmed-read-iupac',
+  strictMixed: 'high-confidence-consensus-iupac', fullMixed: 'full-merge-iupac', primerTrimMixed: 'primer-trimmed-consensus-iupac',
 };
 const OUTPUT_KEYS = {
   strict: 'consensus_strict', full: 'consensus_full', primerTrim: 'primer_trim',
   readF: 'read_forward', readFMixed: 'read_forward_iupac', readR: 'read_reverse', readRMixed: 'read_reverse_iupac',
   readTrim: 'read_primer_trim', readTrimMixed: 'read_primer_trim_iupac',
+  strictMixed: 'consensus_strict_iupac', fullMixed: 'consensus_full_iupac', primerTrimMixed: 'primer_trim_iupac',
 };
 const READ_DIRECTIONS = { readF: 'forward', readR: 'reverse', readTrim: 'forward' };
 function readFastaWindow(result, id) {
@@ -869,6 +871,17 @@ function renderConsensusFasta(id, result) {
   seqEl.hidden = !fasta && id !== 'strict';
 }
 
+// Older API responses have no mixed-base consensus.
+function renderMixedConsensus(id, result) {
+  const { seq } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
+  const sequence = document.getElementById(id);
+  sequence.closest('.read-fasta').hidden = !seq;
+  sequence.innerHTML = seq ? renderConsensusHtml(resultFasta(result, id), [], [], { mixed: true }) : '';
+  const legend = document.getElementById(`${id}Legend`);
+  legend.innerHTML = renderReadFastaLegend(seq);
+  legend.hidden = !legend.firstElementChild;
+}
+
 function renderOutput(id, result) {
   const key = OUTPUT_KEYS[id];
   const report = result.outputs[key];
@@ -881,6 +894,7 @@ function renderOutput(id, result) {
   const uncalled = view?.uncalled ?? [];
   resultTraceViews.set(id, { ...conflicts, uncalled, selected: 0 });
   renderConsensusFasta(id, result);
+  renderMixedConsensus(`${id}Mixed`, result);
   const empty = document.getElementById(`${id}Empty`);
   if (empty) empty.hidden = Boolean(fasta.seq);
   const alignment = view?.alignment ?? (id === 'primerTrim' ? extractPrimerReadAlignment(report, result.outputs.consensus_full) : extractReadAlignment(report));
@@ -957,8 +971,8 @@ resultsBox.addEventListener('click', event => {
   const button = event.target.closest('.conflict-base, .uncalled-base, .trace-base, [data-conflict-action]');
   if (!button || busy || !runState.isFresh()) return;
   const id = button.closest('[data-output-panel]')?.dataset.outputPanel;
-  if (button.dataset.editedPosition !== undefined) {
-    const position = Number(button.dataset.editedPosition);
+  if (button.dataset.consensusPosition !== undefined) {
+    const position = Number(button.dataset.consensusPosition);
     const site = assemblyTraceSite(runState.result.alignment, OUTPUT_KEYS[id], position);
     if (site?.forwardPosition || site?.reversePosition) {
       inspectResultBase(id, { ...site, base: button.textContent }, button);

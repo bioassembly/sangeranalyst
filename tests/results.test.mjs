@@ -400,6 +400,10 @@ test('clickable conflicts preserve FASTA and alignment text including gaps and c
   assert.equal((html.match(/<button /g) || []).length, 4);
   assert.match(html, /consensus base 5/);
   assert.equal(renderConsensusHtml('>x<img>\nNRY\n').includes('<img>'), false);
+  const mixed = renderConsensusHtml('>x\nACRTN\n', [], [], { mixed: true });
+  assert.deepEqual([...mixed.matchAll(/data-consensus-position="(\d+)"/g)].map(match => match[1]), ['3']);
+  assert.match(mixed, /aria-label="Inspect mixed base R at consensus base 3"/);
+  assert.equal(renderConsensusHtml('>x\nACRTN\n').includes('data-consensus-position'), false);
 });
 
 test('alignment metric cards retain report denominators and safely handle legacy values', () => {

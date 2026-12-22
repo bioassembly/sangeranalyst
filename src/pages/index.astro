@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import MixedConsensus from '../components/MixedConsensus.astro';
 import { version } from '../../package.json';
 import { baseCodes } from '../scripts/sequtils.js';
 
@@ -299,6 +300,7 @@ const readTabs = [
             <span class="small">Sequence direction: 5′ → 3′</span>
           </div>
           <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
+          <MixedConsensus target="strict" />
           <div class="alignment-block">
             <h4 class="alignment-title">Final read alignment</h4>
             <p class="small coordinate-note">Positions start at 1 within the overlapping portion of each oriented read.</p>
@@ -356,6 +358,7 @@ const readTabs = [
             <span class="small">Sequence direction: 5′ → 3′</span>
           </div>
           <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
+          <MixedConsensus target="full" />
           <div class="alignment-block">
             <h4 class="alignment-title">Final read alignment</h4>
             <p class="small coordinate-note">Positions start at 1 within each quality-trimmed, oriented read. Terminal gaps indicate single-read coverage.</p>
@@ -412,6 +415,7 @@ const readTabs = [
               <span class="small">Sequence direction: 5′ → 3′</span>
             </div>
             <p class="small blast-help">BLAST opens NCBI with this sequence filled in.</p>
+            <MixedConsensus target="primerTrim" />
           </div>
           <section class="primer-bindings" aria-labelledby="primerBindingTitle">
             <h4 id="primerBindingTitle" class="alignment-title">Primer binding sites</h4>
@@ -528,7 +532,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>The FASTA with ambiguity codes appears when a secondary peak adds a possible base at a passing call. Click a highlighted base to check the trace. In a paired consensus, a secondary peak can support an ambiguity code when the reads disagree.</p>
+            <p>The FASTA with ambiguity codes appears when a secondary peak adds a possible base at a passing call. Click a highlighted base to check the trace. In a paired consensus, a secondary peak can support an ambiguity code when the reads disagree. When both reads agree on a base but show the same secondary peak, a second FASTA with ambiguity codes appears below the consensus.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -538,6 +542,15 @@ const readTabs = [
           </summary>
           <div class="faq-answer">
             <p>Yes. With ~900 bp reads sharing ~300 bp of overlap, the High-Confidence Consensus covers the validated overlap while the Full Merge reconstructs the entire ~1,500 bp span. Primer trimming then yields the longest methodologically reliable sequence.</p>
+          </div>
+        </details>
+        <details class="faq-item">
+          <summary>
+            Are my chromatograms stored?
+            <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="faq-answer">
+            <p>No. The server reads them in memory and never saves them. The results go to your browser, and the server keeps no copy. Its log records settings, read quality, and errors, without sequences or file names.</p>
           </div>
         </details>
         <details class="faq-item">

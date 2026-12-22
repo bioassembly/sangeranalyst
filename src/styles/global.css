@@ -1071,7 +1071,7 @@ pre .amb{
 .result-section .result-block { padding: 20px; border: 1px solid var(--result-line); border-top: 0; border-radius: 0 0 8px 8px; }
 .result-section .result-title { margin: 0 0 6px; color: var(--result-ink); font-size: 18px; font-weight: 600; line-height: 1.4; }
 .result-section .result-hint { margin: 0 0 20px; padding: 0; border: 0; background: none; color: var(--result-muted); font-size: 13px; line-height: 1.6; white-space: normal; }
-.read-fasta + .read-fasta { margin-top: 20px; }
+.read-fasta + .read-fasta, .blast-help + .read-fasta { margin-top: 20px; }
 .analyze-row .primary:disabled { opacity: .55; cursor: default; }
 .sequence-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
 .output-label { color: var(--result-ink); font-size: 14px; font-weight: 600; }

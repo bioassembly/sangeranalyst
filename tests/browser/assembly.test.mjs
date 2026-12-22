@@ -599,6 +599,37 @@ test('manual consensus edits follow FASTA exports, BLAST, and the selected resul
   await marker.waitFor({ state: 'detached' });
 }, { width: 390, height: 844 }));
 
+test('a mixed base confirmed by both reads has its own FASTA and opens both traces', () => withPage(async page => {
+  const plain = 'ACGTACGTACGTACGTACGT';
+  const coded = 'ACGTRCGTACGTACGTACGT';
+  const body = {
+    outputs: {
+      consensus_strict: `>Consensus_Strict\n${plain}\n\n# report\n`, consensus_strict_iupac: `>Consensus_Strict_IUPAC\n${coded}`,
+      consensus_full: `>Consensus\n${plain}\n\n# report\n`,
+    },
+    warnings: [], analysis: null,
+    summary: {
+      orientation: 'revcomp', overlap_passed: true, trim_f: [0, 20, 399], trim_r: [377, 397, 397],
+      alignment: { schema_version: 1, forward: plain, reverse: plain, overlap_span: [0, 20], conflicts: [],
+        outputs: { consensus_strict: { span: [0, 20], notes: [] }, consensus_full: { span: [0, 20], notes: [] } } },
+    },
+  };
+  await assemble(page, body);
+  const section = page.locator('section', { has: page.locator('#strictMixed') });
+  assert.equal(await section.getByRole('heading', { name: 'With ambiguity codes' }).isVisible(), true);
+  assert.equal(await page.locator('#strict').textContent(), `>Consensus_Strict\n${plain}\n`);
+  assert.equal(await page.locator('#strictMixed').textContent(), `>Consensus_Strict_IUPAC\n${coded}\n`);
+  assert.equal(await page.locator('#strictMixedLegend').textContent(), 'R = A or G');
+  assert.deepEqual(await download(page, section.getByRole('button', { name: 'Download .fasta' })), {
+    name: 'SangerAnalyst-fwd_control-high-confidence-consensus-iupac.fasta', text: `>Consensus_Strict_IUPAC\n${coded}\n`,
+  });
+  await page.getByRole('button', { name: 'Inspect mixed base R at consensus base 5' }).click();
+  assert.equal(await page.locator('#traceReviewLabel').textContent(),
+    'High confidence: consensus base 5 (R)\nForward .ab1: base 5\nReverse .ab1: base 393\nBlue outlines mark the selected bases.');
+  await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
+  assert.equal(await page.locator('#fullMixed').isVisible(), false);
+}));
+
 async function recordTraceRulers(page) {
   await page.addInitScript(() => {
     window.traceRulers = {};
