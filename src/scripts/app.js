@@ -849,7 +849,6 @@ function updateReadMode() {
   const single = singleReadMode.checked, batch = batchMode.checked;
   document.getElementById('singleReadUpload').hidden = !single;
   document.getElementById('pairedReads').hidden = single || batch;
-  document.getElementById('referenceBatchNote').hidden = !batch;
   for (const el of [document.getElementById('readDropHint'), analyzeBtn, loadDemoBtn]) el.hidden = batch;
   updateAnalyzeButton();
   setStatus('');

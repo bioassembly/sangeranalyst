@@ -3,8 +3,8 @@
 import { readCalls } from './evidence.js';
 import { compareToReference, parseReference } from './reference.js';
 import {
-  comparisonNotes, countDifferences, describeSpan, formatIdentity, formatNumber, isConfirmed,
-  referenceDifferencesTsv, referenceReportText, renderDifferenceRows, renderReferenceAlignmentHtml,
+  comparisonNotes, describeChecked, describeVerdict, referenceDifferencesTsv, referenceReportText,
+  renderDifferenceRows, renderReferenceAlignmentHtml,
 } from './referenceReport.js';
 import { sampleSlug, sha256 } from './runstate.js';
 
@@ -18,16 +18,12 @@ function paragraph(text, className) {
   return element;
 }
 
-function differenceTable(differences, caption, item) {
-  const reads = Object.keys(item.calls ?? {}).length;
-  const columns = ['Change', 'Reference', 'FASTA', ...(reads ? [reads > 1 ? 'Reads' : 'Read'] : []), 'Trace'];
+function differenceTable(differences, item) {
+  const caption = 'Differences from the reference';
+  const columns = ['Change', 'Reference position', ...(Object.keys(item.calls ?? {}).length > 1 ? ['Reads'] : []), 'Trace'];
   return `<div class="peak-table-wrap" role="region" tabindex="0" aria-label="${caption}"><table class="peak-table"><caption>${caption}</caption>
     <thead><tr>${columns.map(name => `<th scope="col">${name}</th>`).join('')}</tr></thead>
     <tbody>${renderDifferenceRows(differences, item)}</tbody></table></div>`;
-}
-
-function statistic(label, value, detail) {
-  return `<div class="alignment-stat"><dt>${label}</dt><dd><strong>${value}</strong><span>${detail}</span></dd></div>`;
 }
 
 /**
@@ -38,7 +34,7 @@ function statistic(label, value, detail) {
  */
 export function attachReferencePanel({ inspect, download, onChange }) {
   const section = byId('referenceSection'), form = byId('referenceForm'), textInput = byId('referenceText'), fileInput = byId('referenceFile');
-  const error = byId('referenceError'), choice = byId('referenceSequence'), summary = byId('referenceSummary'), resultBox = byId('referenceResult');
+  const error = byId('referenceError'), choice = byId('referenceSequence'), resultBox = byId('referenceResult');
   const tableButton = byId('downloadReferenceTable'), textButton = byId('downloadReferenceText');
   let reference = null, selection = null, shown = null, enabled = false;
 
@@ -65,12 +61,11 @@ export function attachReferencePanel({ inspect, download, onChange }) {
       && ['target', 'name', 'sequence'].every(key => shown[key] === chosen[key])) return;
     shown = null;
     resultBox.hidden = true;
-    summary.replaceChildren();
     if (!reference) return;
     const comparison = chosen ? compareToReference(chosen.sequence, reference) : null;
     if (!comparison) {
-      summary.append(paragraph(chosen ? 'This sequence does not match the reference. Check that you chose the right one.'
-        : 'This tab has no sequence to compare.', 'small'));
+      if (chosen) showVerdict('No match', 'check that this is the right reference');
+      else showVerdict('Nothing to compare', 'this tab has no sequence');
       return;
     }
     const { result, warning } = selection;
@@ -78,23 +73,20 @@ export function attachReferencePanel({ inspect, download, onChange }) {
     render(shown);
   }
 
+  function showVerdict(verdict, detail, matches = false) {
+    byId('referenceVerdict').textContent = verdict;
+    byId('referenceVerdict').classList.toggle('is-match', matches);
+    byId('referenceChecked').textContent = detail;
+  }
+
   function render(item) {
-    const { comparison, sequence, warning, calls } = item;
-    const { differences, identity } = comparison;
-    const confirmed = differences.filter(isConfirmed), mixed = countDifferences(differences, ['mixed']);
-    const listed = differences.filter(({ type }) => type !== 'uncalled'), uncalled = differences.filter(({ type }) => type === 'uncalled');
-    summary.innerHTML = `<dl class="alignment-stats">${statistic('Identity', formatIdentity(identity),
-      `${formatNumber(identity.matches)} / ${formatNumber(identity.compared)} compared bases`)}${statistic('Differences', formatNumber(confirmed.length),
-      [countDifferences(confirmed) || 'None in the compared bases', mixed && `also ${mixed}`].filter(Boolean).join('; '))}</dl>`;
-    byId('referenceSpan').textContent = describeSpan(comparison, reference);
-    byId('referenceNotes').replaceChildren(...(warning ? [paragraph(warning, 'server-warn')] : []),
-      ...comparisonNotes(comparison, reference, sequence.length).map(note => paragraph(note, 'small')));
-    byId('referenceDifferences').innerHTML = listed.length ? differenceTable(listed, 'Differences from the reference', item) : '';
-    byId('referenceEvidence').hidden = !calls || !differences.length;
-    const details = byId('referenceUncalled');
-    details.hidden = !uncalled.length;
-    details.querySelector('summary').textContent = countDifferences(uncalled, ['uncalled']);
-    details.querySelector('div').innerHTML = uncalled.length ? differenceTable(uncalled, 'Uncalled bases', item) : '';
+    const { comparison, sequence, warning } = item, { differences } = comparison;
+    const listed = differences.filter(({ type }) => type !== 'uncalled');
+    showVerdict(describeVerdict(comparison), describeChecked(comparison), !listed.length);
+    const notes = comparisonNotes(comparison, reference, sequence.length, { overhangs: false });
+    if (comparison.reversed && listed.length) notes.push('Your sequence runs in the opposite direction. Changes are written in the direction of the reference.');
+    byId('referenceNotes').replaceChildren(...(warning ? [paragraph(warning, 'server-warn')] : []), ...notes.map(note => paragraph(note, 'small')));
+    byId('referenceDifferences').innerHTML = listed.length ? differenceTable(listed, item) : '';
     byId('referenceAlignment').innerHTML = renderReferenceAlignmentHtml(comparison, reference);
     tableButton.hidden = !differences.length;
     resultBox.hidden = false;
@@ -126,7 +118,6 @@ export function attachReferencePanel({ inspect, download, onChange }) {
     catch (problem) { showError(problem.message, input); return; }
     next.hash = await sha256(new TextEncoder().encode(next.sequence));
     byId('referenceName').textContent = next.name;
-    byId('referenceSize').textContent = `${formatNumber(next.sequence.length)} bases${next.circular ? ', circular' : ''}`;
     form.hidden = true;
     form.reset();
     byId('referenceLoaded').hidden = false;
@@ -179,6 +170,7 @@ export function attachReferencePanel({ inspect, download, onChange }) {
   textButton.addEventListener('click', () => save(referenceReportText, 'txt'));
 
   function focus() {
+    byId('referenceDetails').open = true;
     section.scrollIntoView({ block: 'start', behavior: 'instant' });
     (reference ? byId('referenceLoaded') : textInput).focus({ preventScroll: true });
   }

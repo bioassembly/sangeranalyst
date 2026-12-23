@@ -162,9 +162,8 @@ export function attachBatchPanel({
     if (!known) return '';
     const { id, comparison, unmatched } = known;
     if (!comparison) return id ? 'Reference: no match' : 'Reference: not compared';
-    const { differences, identity } = comparison;
-    return `Reference: ${count(differences.filter(isConfirmed).length, 'difference')} in ${count(identity.compared, 'base')}`
-      + (unmatched ? `, ${count(unmatched, 'base')} not matched` : '');
+    const differences = comparison.differences.filter(isConfirmed).length;
+    return `Reference: ${differences ? count(differences, 'difference') : 'no differences'}${unmatched ? `, ${count(unmatched, 'base')} not matched` : ''}`;
   }
 
   const rowOf = sample => table.tBodies[0].querySelector(`tr[data-sample="${sample.id}"]`);

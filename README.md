@@ -143,18 +143,25 @@ Results stay in the open browser tab. Download them before you close it.
 
 ## 🧬 Comparing with a Reference
 
-Below the results, open **Compare with a reference**. Paste or upload FASTA, GenBank, or plain DNA with 20 to 1,000,000 bases. Either strand works, and a circular GenBank map can be crossed at its origin. The comparison runs in your browser. It follows the selected tab and your manual edits, and it never changes a result.
+Open **Compare with a reference** below the results and paste or upload the sequence you expect, as FASTA, GenBank, or plain DNA. The answer comes first: **No differences**, or how many there are. Each difference then has one row:
 
-- The table lists each change in the direction of the reference, with its position in both sequences. An insertion **after 280** lies between reference bases 280 and 281.
+| Column | Meaning |
+| --- | --- |
+| **Change** | Written from the reference to your sequence, such as `C → T`, `GGT deleted`, or `ACG inserted`. |
+| **Reference position** | Where the change is in the reference. **after 280** lies between bases 280 and 281. |
+| **Reads** | **Both agree** is the strongest evidence. **Forward only** and **Reverse only** mean that one read covers this place. **Reads differ** and **Not in the reads** deserve a look at the peaks. |
+| **Trace** | **View** opens the chromatograms at this base, with the call and score of each read. |
 
-- **Reads** shows what each read has at this place and the lowest Phred score of these bases. A change that both reads show with high scores is reliable. A change from one weak read needs a look at the trace. **Partly covered** means that the read ends inside the change. The downloads contain the same facts.
-- **Identity** covers bases that are called in both sequences. Gaps do not lower it. Mixed bases and `N` are listed separately and do not count as differences.
-- In a repeat, insertions and deletions are placed as far as possible towards the end of the reference, following the [HGVS 3′ rule](https://hgvs-nomenclature.org/stable/recommendations/general/).
-- In a batch, the list compares each sample's Full merge, or the primary calls of a single read. Pairs that failed the overlap check are not compared. Check a difference outside the overlap in the chromatogram, because only one read covers it.
-- Bases at the ends that do not fit the reference are listed as not matched. They are not part of the identity or the differences.
-- Placement becomes unreliable below about 70% identity. A sequence that matches no better than chance is reported as not matching.
+**Alignment and downloads** holds the full alignment, a table of all differences (`.tsv`), and a text report with the calls and scores of both reads.
 
-Download the differences as a table (`.tsv`) or the full comparison as text.
+Good to know:
+
+- The reference stays in your browser, and the comparison never changes a result. It follows the selected tab and your manual edits.
+- Either strand works, and so do circular GenBank maps. A reference can have 20 to 1,000,000 bases.
+- `N` is skipped, and mixed bases are counted separately.
+- In repeats, a missing or extra base is placed as far as possible towards the end of the reference, following the [HGVS 3′ rule](https://hgvs-nomenclature.org/stable/recommendations/general/).
+- In a batch, one reference checks every sample. The list uses the Full merge of a pair and the primary calls of a single read. Pairs that failed the overlap check are left out.
+- Below about 70% identity, the alignment becomes unreliable. A sequence that fits no better than chance is reported as **No match**.
 
 ---
 

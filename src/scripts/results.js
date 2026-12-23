@@ -1,7 +1,7 @@
 import { baseCodes, extractCleanFasta } from './sequtils.js';
 
 const READ_ROW = /^(forward|reverse(?:_rc)?)(\s+\d+\s+)([ACGTNRYKMSWBDHV-]+)(\s+\d+\s*)$/i;
-export const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EMPTY_ALIGNMENT = { text: '', identity: '', gaps: '' };
 
 function spanBounds(span, length) {

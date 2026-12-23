@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { compareToReference, reverseComplement } from '../src/scripts/reference.js';
 import {
-  comparisonNotes, countDifferences, describeDifference, describeSpan, formatIdentity,
+  comparisonNotes, countDifferences, describeChecked, describeDifference, describeSpan, describeVerdict, formatIdentity,
   referenceDifferencesTsv, referenceReportText, renderDifferenceRows, renderReferenceAlignmentHtml,
 } from '../src/scripts/referenceReport.js';
 
@@ -34,6 +34,14 @@ test('differences are described with readable changes and places', () => {
   assert.equal(countDifferences([]), '');
 });
 
+test('the outcome fits into a few words', () => {
+  const list = types => ({ differences: types.map(type => ({ type, observed: type === 'uncalled' ? 'NNN' : 'R' })), identity: { compared: 1204, matches: 1200 } });
+  assert.deepEqual([[], ['uncalled'], ['deletion'], ['substitution', 'insertion', 'uncalled'], ['mixed'], ['deletion', 'mixed', 'mixed']].map(types => describeVerdict(list(types))), [
+    'No differences', 'No differences', '1 difference', '2 differences', 'No differences but 1 mixed base', '1 difference and 2 mixed bases']);
+  assert.equal(describeChecked(list(['deletion'])), '1,204 bases checked');
+  assert.equal(describeChecked(list(['uncalled', 'deletion', 'uncalled'])), '1,204 bases checked, 6 N skipped');
+});
+
 test('unmatched ends are told apart from bases beyond a linear reference', () => {
   const sequence = reverseComplement(dna(40, 8) + bases.slice(0, 200)) + dna(50, 9);
   const comparison = { referenceSpan: [0, 200], sequenceSpan: [0, 200], reversed: true, repeated: false };
@@ -41,6 +49,7 @@ test('unmatched ends are told apart from bases beyond a linear reference', () =>
   assert.deepEqual(comparisonNotes({ ...comparison, reversed: false, sequenceSpan: [1, 201], repeated: true }, reference, 290), [
     'Not matched to the reference: FASTA 202–290.', 'Beyond the start of the reference: FASTA 1.',
     'Another part of the reference matches almost as well as this one.']);
+  assert.deepEqual(comparisonNotes(comparison, reference, 290, { overhangs: false }), [], 'the page leaves out bases beyond the reference');
   assert.deepEqual(comparisonNotes({ ...comparison, sequenceSpan: [5, 205] }, { ...reference, circular: true }, 290),
     ['Not matched to the reference: FASTA 1–5 and 206–290.']);
   assert.equal(sequence.length, 290);

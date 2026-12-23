@@ -1,7 +1,6 @@
 // Text, table, and file output for a reference comparison. Kept DOM-free, like results.js.
 import { columnType } from './reference.js';
 import { differenceEvidence } from './evidence.js';
-import { escapeHtml } from './results.js';
 import { tsvTable } from './outputs.js';
 import { baseCodes } from './sequtils.js';
 
@@ -41,6 +40,24 @@ export function describeEvidence(evidence) {
   return [bases ? shorten(bases) : partly ? '' : 'no base', phred === null ? '' : `Q${phred}`, partly ? 'partly covered' : ''].filter(Boolean).join(', ');
 }
 
+const READ_LABELS = { forward: 'Forward', reverse: 'Reverse' };
+
+/**
+ * What two reads say about a difference, in a few words. `doubtful` marks reads that contradict
+ * the FASTA. The result is null for a single read, which has nothing to agree with.
+ */
+export function describeSupport(difference, item) {
+  const reads = evidenceOf(difference, item);
+  if (reads.length < 2) return null;
+  const covering = reads.filter(([, evidence]) => evidence && !evidence.partly);
+  const against = covering.filter(([, evidence]) => evidence.differs).length;
+  if (against) return { text: against < covering.length ? 'Reads differ' : 'Not in the reads', doubtful: true };
+  if (!covering.length) return { text: 'Partly covered' };
+  const [[read, { bases }], other] = covering;
+  if (!other) return { text: `${READ_LABELS[read]} only` };
+  return { text: bases === other[1].bases ? 'Both agree' : 'Reads differ' };
+}
+
 /** Counts such as "2 substitutions, 1 deletion" for the given kinds, or an empty string. */
 export function countDifferences(differences, types = CONFIRMED) {
   return types.map(type => {
@@ -49,6 +66,19 @@ export function countDifferences(differences, types = CONFIRMED) {
     const [one, many] = TYPES[type];
     return count && `${formatNumber(count)} ${count === 1 ? many.replace(/s$/, '') : many}`;
   }).filter(Boolean).join(', ');
+}
+
+/** The outcome in a few words, such as "2 differences and 1 mixed base". */
+export function describeVerdict({ differences }) {
+  const confirmed = differences.filter(isConfirmed).length, mixed = countDifferences(differences, ['mixed']);
+  const found = confirmed ? `${formatNumber(confirmed)} difference${confirmed === 1 ? '' : 's'}` : 'No differences';
+  return mixed ? `${found} ${confirmed ? 'and' : 'but'} ${mixed}` : found;
+}
+
+/** How much was compared, such as "1,089 bases checked, 8 N skipped". */
+export function describeChecked({ differences, identity }) {
+  const uncalled = differences.reduce((sum, { type, observed }) => sum + (type === 'uncalled' ? observed.length : 0), 0);
+  return `${formatNumber(identity.compared)} base${identity.compared === 1 ? '' : 's'} checked${uncalled ? `, ${formatNumber(uncalled)} N skipped` : ''}`;
 }
 
 /** Percentage of matches. It only reads 100.0 when every compared base matches. */
@@ -78,14 +108,15 @@ export function unmatchedBases(comparison, reference, sequenceLength) {
   return unalignedEnds(comparison, reference, sequenceLength).reduce((sum, { first, last, beyond }) => sum + (beyond ? 0 : last - first + 1), 0);
 }
 
-/** Limits of a comparison that the reader should know about. */
-export function comparisonNotes(comparison, reference, sequenceLength) {
+/** Limits of a comparison that the reader should know about. The page leaves out ends beyond the reference. */
+export function comparisonNotes(comparison, reference, sequenceLength, { overhangs = true } = {}) {
   const ends = unalignedEnds(comparison, reference, sequenceLength);
-  const notes = ends.filter(({ beyond }) => beyond).map(({ first, last, beyond }) => `Beyond the ${beyond} of the reference: FASTA ${range(first, last)}.`);
   const unmatched = ends.filter(({ beyond }) => !beyond).map(({ first, last }) => range(first, last));
-  if (unmatched.length) notes.unshift(`Not matched to the reference: FASTA ${unmatched.join(' and ')}.`);
-  if (comparison.repeated) notes.push('Another part of the reference matches almost as well as this one.');
-  return notes;
+  return [
+    unmatched.length && `Not matched to the reference: FASTA ${unmatched.join(' and ')}.`,
+    ...ends.filter(({ beyond }) => overhangs && beyond).map(({ first, last, beyond }) => `Beyond the ${beyond} of the reference: FASTA ${range(first, last)}.`),
+    comparison.repeated && 'Another part of the reference matches almost as well as this one.',
+  ].filter(Boolean);
 }
 
 function alignmentBlocks({ rows, referenceSpan, sequenceSpan, reversed }, reference, width = 60) {
@@ -132,19 +163,13 @@ export function renderReferenceAlignmentHtml(comparison, reference) {
   ].join('\n')).join('\n\n');
 }
 
-// Small screens hide the parts in <i>. A read tab needs no name.
-const READ_NAMES = { forward: 'F<i>orward</i>: ', reverse: 'R<i>everse</i>: ' };
-
-/** Table rows with a button per difference. Marks reads that differ from the FASTA. */
+/** Table rows with a button per difference. With two reads, each row says whether they agree. */
 export function renderDifferenceRows(differences, item = {}) {
   return differences.map(difference => {
-    const { change, kind, referencePlace, sequencePlace } = describeDifference(difference);
-    const reads = evidenceOf(difference, item).map(([read, evidence], i, { length }) => {
-      const text = escapeHtml(describeEvidence(evidence)), marked = isConfirmed(difference) && evidence?.differs;
-      return `<span>${length > 1 ? READ_NAMES[read] : ''}${marked ? `<mark class="aln-mismatch">${text}</mark>` : text}</span>`;
-    }).join('');
-    return `<tr><th scope="row"><strong>${change}</strong><span>${kind}</span></th><td>${referencePlace}</td><td>${sequencePlace}</td>${reads && `<td>${reads}</td>`}`
-      + `<td><button type="button" class="result-btn" data-sequence-position="${difference.sequenceStart}" aria-label="View ${change}, reference ${referencePlace}, in the chromatograms">View<i> ↑</i></button></td></tr>`;
+    const { change, referencePlace } = describeDifference(difference), support = describeSupport(difference, item);
+    const reads = support ? `<td>${support.doubtful ? `<mark class="aln-mismatch">${support.text}</mark>` : support.text}</td>` : '';
+    return `<tr><th scope="row">${change}</th><td>${referencePlace}</td>${reads}`
+      + `<td><button type="button" class="result-btn" data-sequence-position="${difference.sequenceStart}" aria-label="View ${change}, reference ${referencePlace}, in the chromatograms">View ↑</button></td></tr>`;
   }).join('');
 }
 

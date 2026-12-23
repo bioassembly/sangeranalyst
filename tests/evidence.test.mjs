@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { differenceEvidence, readCalls } from '../src/scripts/evidence.js';
 import { compareToReference, parseReference, reverseComplement } from '../src/scripts/reference.js';
-import { describeEvidence, referenceDifferencesTsv, referenceReportText, renderDifferenceRows } from '../src/scripts/referenceReport.js';
+import { describeEvidence, describeSupport, referenceDifferencesTsv, referenceReportText, renderDifferenceRows } from '../src/scripts/referenceReport.js';
 import { readAssemblyAlignment } from '../src/scripts/results.js';
 
 // The score of every base equals its .ab1 position, plus 20 in the reverse read.
@@ -60,7 +60,7 @@ test('a read FASTA shows the original call below an N, but no other letters of t
   assert.equal(crafted.reverse.map(({ base }) => base).join(''), 'ANNMGNSRCNNNNNNRRNRNBNT');
   const uncalled = { type: 'uncalled', reference: 'A', observed: 'N', referenceStart: 1, referenceEnd: 1, sequenceStart: 1, sequenceEnd: 1 };
   const html = renderDifferenceRows([uncalled], { calls: { forward: [{ base: '<b>', phred: 5 }] }, comparison: { reversed: false } });
-  assert.match(html, /<td><span>&lt;b&gt;, Q5<\/span><\/td>/, 'escaped in any case');
+  assert.doesNotMatch(html, /<b>|Q5/, 'the table shows no letters of the file');
 });
 
 // Base calls from a row. A space means that the read does not reach the column.
@@ -129,6 +129,29 @@ test('a read that ends inside a difference is only partly covered', () => {
   assert.deepEqual([forward.partly, describeEvidence(forward)], [true, 'partly covered']);
 });
 
+test('the table says in a few words whether both reads show a difference', () => {
+  const change = at(5, 5, 'A', 'G');
+  const support = (forward, reverse, type = 'substitution') => {
+    const list = call => Array.from({ length: 9 }, (_, i) => i === 4 ? call : { base: 'C', phred: 40 });
+    const { text, doubtful = false } = describeSupport({ ...change, type }, { comparison: { reversed: false }, calls: { forward: list(forward), reverse: list(reverse) } });
+    return [text, doubtful];
+  };
+  const call = base => ({ base, phred: 30 });
+  assert.deepEqual(support(call('A'), call('A')), ['Both agree', false]);
+  assert.deepEqual(support(call('A'), null), ['Forward only', false]);
+  assert.deepEqual(support(null, call('A')), ['Reverse only', false]);
+  assert.deepEqual(support(call('A'), call('G')), ['Reads differ', true]);
+  assert.deepEqual(support(call('G'), call('G')), ['Not in the reads', true], 'an edited base');
+  assert.deepEqual(support(null, call('G')), ['Not in the reads', true]);
+  assert.deepEqual(support(null, null), ['Partly covered', false]);
+  // A mixed base can come from two reads that each show one of its bases.
+  const mixed = { ...change, observed: 'R', type: 'mixed' };
+  const item = calls => ({ comparison: { reversed: false }, calls: Object.fromEntries(Object.entries(calls).map(([read, base]) => [read, Array(9).fill(call(base))])) });
+  assert.deepEqual(describeSupport(mixed, item({ forward: 'A', reverse: 'G' })), { text: 'Reads differ' });
+  assert.deepEqual(describeSupport(mixed, item({ forward: 'A', reverse: 'A' })), { text: 'Both agree' });
+  assert.equal(describeSupport(mixed, item({ forward: 'A' })), null);
+});
+
 test('the table, the report and the TSV describe the evidence', () => {
   const item = (bases, phred, partly = false) => ({ bases, phred, partly });
   assert.deepEqual([item('T', 58), item('', 40), item('', null), item('ACGTTGACGTTGA', 9), null].map(describeEvidence),
@@ -141,12 +164,10 @@ test('the table, the report and the TSV describe the evidence', () => {
   assert.deepEqual(comparison.differences.map(({ type }) => type), ['substitution', 'deletion']);
   const calls = { forward: callsOf(sequence.slice(0, 30).padEnd(sequence.length), () => 50),
     reverse: callsOf(`${sequence.slice(0, 20)}G${sequence.slice(21)}`, i => i === 20 ? 8 : 60) };
-  const cells = shown => renderDifferenceRows(comparison.differences, { comparison, calls: shown }).split('</tr>').slice(0, 2).map(row => row.match(/<td>.*?<\/td>/g)[2]);
-  assert.deepEqual(cells(calls), [
-    '<td><span>F<i>orward</i>: A, Q50</span><span>R<i>everse</i>: <mark class="aln-mismatch">G, Q8</mark></span></td>',
-    '<td><span>F<i>orward</i>: not covered</span><span>R<i>everse</i>: no base, Q60</span></td>',
-  ]);
-  assert.equal(cells({ reverse: calls.forward })[0], '<td><span>A, Q50</span></td>', 'a read tab needs no name');
+  const cells = shown => renderDifferenceRows(comparison.differences, { comparison, calls: shown }).split('</tr>').slice(0, 2)
+    .map(row => row.match(/<td>.*?<\/td>/g).slice(0, -1).join(''));
+  assert.deepEqual(cells(calls), ['<td>21</td><td><mark class="aln-mismatch">Reads differ</mark></td>', '<td>42</td><td>Reverse only</td>']);
+  assert.deepEqual(cells({ reverse: calls.forward }), ['<td>21</td>', '<td>42</td>'], 'one read has nothing to agree with');
   const report = shown => referenceReportText({ comparison, reference, name: 'Sample', sequence, warning: '', calls: shown });
   assert.match(report(calls), /^Substitution: G → A, reference 21, FASTA 21; forward read: A, Q50; reverse read: G, Q8$/m);
   assert.match(report(calls), /^Deletion: G deleted, .*; forward read: not covered; reverse read: no base, Q60$/m);
@@ -158,6 +179,6 @@ test('the table, the report and the TSV describe the evidence', () => {
     ['', '', '', 'full', 'G', '8'], ['', '', '', 'full', 'no base', '60'],
     ['', '', '', '', '', ''], ['', '', '', '', '', ''],
   ]);
-  assert.doesNotMatch(renderDifferenceRows(comparison.differences), /covered|Q\d/);
+  assert.doesNotMatch(renderDifferenceRows(comparison.differences), /Both|only|Reads/);
   assert.doesNotMatch(report(null), /read:|Phred/);
 });

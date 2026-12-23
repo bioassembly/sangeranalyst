@@ -26,15 +26,25 @@ async function rerun(page) {
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Analysis complete.'));
 }
+async function openSection(page, id) {
+  const section = page.locator(id);
+  if (!await section.evaluate(details => details.open)) await section.locator('> summary').click();
+}
 async function compare(page, text) {
+  await openSection(page, '#referenceDetails');
   await page.getByLabel('Reference sequence').fill(text);
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
 }
+// Every cell but the button: the change, its place in the reference, and what the reads say.
 const rows = page => page.locator('#referenceDifferences tbody tr').evaluateAll(items =>
-  items.map(row => [...row.querySelectorAll('strong, th span, td:not(:nth-last-child(-n + 2))')].map(cell => cell.textContent)));
-const reads = page => page.locator('#referenceDifferences tbody td:nth-last-child(2)').evaluateAll(cells =>
-  cells.map(cell => [...cell.children].map(line => line.textContent)));
+  items.map(row => [...row.cells].slice(0, -1).map(cell => cell.textContent)));
+const fastaBases = page => page.locator('#referenceDifferences button').evaluateAll(buttons => buttons.map(button => Number(button.dataset.sequencePosition)));
+const outcome = async page => [await page.locator('#referenceVerdict').textContent(), await page.locator('#referenceChecked').textContent()];
 const openTab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
+const exportAs = async (page, name) => {
+  await openSection(page, '#referenceMore');
+  return text(page, page.getByRole('button', { name }));
+};
 const text = async (page, button) => {
   const { name, path } = await download(page, button);
   return { name, content: await readFile(path, 'utf8') };
@@ -42,35 +52,34 @@ const text = async (page, button) => {
 
 test('a pasted reference lists each difference, opens its trace, and exports the comparison', () => withPage(async page => {
   await analyze(page);
+  assert.equal(await page.getByLabel('Reference sequence').isVisible(), false, 'closed until someone needs it');
   const requests = [];
   page.on('request', request => requests.push(`${request.method()} ${request.url()}`));
   await compare(page, `>=SUM(1) <img src=x onerror=alert(1)>\n${reference}`);
   assert.equal(await page.locator('#referenceName').textContent(), '=SUM(1) <img src=x onerror=alert(1)>');
   assert.equal(await page.locator('#referenceSection img').count(), 0);
+  assert.deepEqual(await outcome(page), ['3 differences', '360 bases checked']);
   assert.deepEqual(await rows(page), [
-    [`${other(strict[100])} → ${strict[100]}`, 'Substitution', '301', '101'],
-    ['GGG inserted', 'Insertion', 'after 401', '202–204'],
-    ['GATTC deleted', 'Deletion', '478–482', 'after 280'],
+    [`${other(strict[100])} → ${strict[100]}`, '301', 'Both agree'],
+    ['GGG inserted', 'after 401', 'Both agree'],
+    ['GATTC deleted', '478–482', 'Both agree'],
   ]);
-  assert.match(await page.locator('#referenceSummary').textContent(), /99\.7%359 \/ 360 compared bases.*31 substitution, 1 insertion, 1 deletion/);
-  assert.match(await page.locator('#referenceSpan').textContent(), /FASTA bases 1–363 align with reference bases 201–565 of 715 on the same strand/);
+  assert.deepEqual(await fastaBases(page), [101, 202, 280]);
+  assert.equal(await page.locator('#referenceNotes').textContent(), '');
+  assert.equal(await page.locator('#referenceAlignment').isVisible(), false);
 
   const view = page.locator('#referenceDifferences button').first();
   await view.click();
   const label = await page.locator('#traceReviewLabel').textContent();
   const [, ...bases] = label.match(new RegExp(`High confidence: consensus base 101 \\(${strict[100]}\\)\nForward .ab1: base (\\d+) .*\nReverse .ab1: base (\\d+) `));
-  // The scores in the table belong to the same .ab1 bases that the traces show.
+  // The scores in the exported table belong to the same .ab1 bases that the traces show.
   const scores = await Promise.all(['fwd_control', 'rev_control'].map(async (name, i) =>
     parseABIF(Uint8Array.from(await readFile(new URL(`../../public/demo/${name}.ab1`, import.meta.url))).buffer).qual[bases[i] - 1]));
-  const evidence = await reads(page);
-  assert.deepEqual(evidence[0], [`Forward: ${strict[100]}, Q${scores[0]}`, `Reverse: ${strict[100]}, Q${scores[1]}`]);
-  assert.match(evidence[1].join(), /^Forward: GGG, Q\d+,Reverse: GGG, Q\d+$/);
-  assert.match(evidence[2].join(), /^Forward: no base, Q\d+,Reverse: no base, Q\d+$/);
   await page.getByRole('button', { name: 'Back to result ↓' }).click();
   assert.equal(await view.evaluate(button => button === document.activeElement), true);
 
   const hash = createHash('sha256').update(reference).digest('hex');
-  const table = await text(page, page.getByRole('button', { name: 'Download differences (.tsv)' }));
+  const table = await exportAs(page, 'Download differences (.tsv)');
   assert.equal(table.name, 'SangerAnalyst-fwd_control-high-confidence-consensus-vs-_SUM_1_img_src_x_onerror_alert_1_.tsv');
   const [header, first, ...rest] = table.content.trimEnd().split('\n').map(line => line.split('\t'));
   assert.deepEqual(Object.fromEntries(header.map((name, i) => [name, first[i]])), {
@@ -81,9 +90,10 @@ test('a pasted reference lists each difference, opens its trace, and exports the
     reverse_read_coverage: 'full', reverse_read_bases: strict[100], reverse_read_lowest_phred: String(scores[1]),
   });
   assert.deepEqual(rest.map(row => row[4]), ['insertion', 'deletion']);
-  const report = await text(page, page.getByRole('button', { name: 'Download comparison (.txt)' }));
+  const report = await exportAs(page, 'Download comparison (.txt)');
   assert.match(report.name, /\.txt$/);
-  for (const part of [hash, 'Differences: 1 substitution, 1 insertion, 1 deletion', 'Deletion: GATTC deleted, reference 478–482, FASTA after 280', 'reference     201 ']) {
+  for (const part of [hash, 'FASTA bases 1–363 align with reference bases 201–565 of 715 on the same strand', 'Identity: 99.7% (359 of 360 compared bases)',
+    'Differences: 1 substitution, 1 insertion, 1 deletion', 'Deletion: GATTC deleted, reference 478–482, FASTA after 280; forward read: no base, Q', 'reference     201 ']) {
     assert.ok(report.content.includes(part), part);
   }
   const ownAssets = `GET ${origin}/sangeranalyst/assets/`;
@@ -100,19 +110,20 @@ test('the comparison follows tabs, both read FASTAs, manual edits, and new analy
   await analyze(page, body);
   await compare(page, reference);
   await openTab(page, 'Full merge');
-  assert.deepEqual((await rows(page)).map(row => row[3]), ['129', '230–232', 'after 308']);
+  assert.deepEqual(await fastaBases(page), [129, 230, 308]);
   assert.match(await page.locator('#referenceNotes').textContent(), /Not matched to the reference: FASTA 1–28 and 39\d–429\./);
 
   await openTab(page, 'Reverse read');
-  assert.match(await page.locator('#referenceSpan').textContent(), /on the opposite strand\. Changes are written in the direction of the reference\./);
-  assert.equal((await rows(page)).some(row => row[1] === 'Mixed base'), false);
-  assert.match((await reads(page))[0].join(), /^no base, Q\d+$/);
+  assert.match(await page.locator('#referenceNotes').textContent(), /runs in the opposite direction\. Changes are written in the direction of the reference\./);
+  assert.deepEqual((await rows(page))[0].length, 2, 'one read has nothing to agree with');
+  const isMixed = ([change]) => / or /.test(change);
+  assert.equal((await rows(page)).some(isMixed), false);
   await page.getByLabel('Compared FASTA').selectOption('With ambiguity codes');
-  const mixed = (await rows(page)).find(row => row[1] === 'Mixed base');
-  assert.match(mixed[0], /^[ACGT] → [RY] \([AC] or [GT]\)$/);
-  assert.equal(mixed[3], String(at + 1));
-  assert.match(await page.locator('#referenceSummary').textContent(), /also 1 mixed base/);
-  await page.locator('#referenceDifferences tr', { hasText: 'Mixed base' }).getByRole('button').click();
+  const mixed = (await rows(page)).findIndex(isMixed);
+  assert.match((await rows(page))[mixed][0], /^[ACGT] → [RY] \([AC] or [GT]\)$/);
+  assert.equal((await fastaBases(page))[mixed], at + 1);
+  assert.match((await outcome(page))[0], /^\d+ differences and 1 mixed base$/);
+  await page.locator('#referenceDifferences button').nth(mixed).click();
   assert.match(await page.locator('#traceReviewLabel').textContent(), new RegExp(`Reverse read: FASTA base ${at + 1} \\(${code}\\)\nOriginal .ab1 base \\d+ \\(${read[at]}, Q\\d+\\)\n`));
 
   await openTab(page, 'High confidence');
@@ -121,9 +132,9 @@ test('the comparison follows tabs, both read FASTAs, manual edits, and new analy
   await page.locator('#editBasePosition').fill('150');
   await page.locator('#editBaseValue').selectOption(other(strict[149]));
   await page.locator('#applyBaseEdit').click();
-  assert.deepEqual((await rows(page))[1], [`${strict[149]} → ${other(strict[149])}`, 'Substitution', '350', '150']);
-  assert.equal(await page.locator('#referenceDifferences tbody tr').nth(1).locator('mark').count(), 2, 'both reads differ from the edited base');
-  const saved = await text(page, page.getByRole('button', { name: 'Download differences (.tsv)' }));
+  assert.deepEqual((await rows(page))[1], [`${strict[149]} → ${other(strict[149])}`, '350', 'Not in the reads']);
+  assert.equal(await page.locator('#referenceDifferences mark').count(), 1);
+  const saved = await exportAs(page, 'Download differences (.tsv)');
   assert.match(saved.name, /high-confidence-consensus-edited-vs-Pasted_reference\.tsv$/);
 
   await rerun(page);
@@ -140,7 +151,7 @@ test('changed inputs lock traces and exports, and a rejected overlap stays flagg
   const buttons = page.locator('#referenceResult button');
   assert.equal(await buttons.count(), 5);
   assert.equal(await page.locator('#referenceNotes .server-warn').textContent(), 'Overlap validation failed. This sequence is a candidate assembly.');
-  const report = await text(page, page.getByRole('button', { name: 'Download comparison (.txt)' }));
+  const report = await exportAs(page, 'Download comparison (.txt)');
   assert.match(report.content, /WARNING: Overlap validation failed\./);
   await openTab(page, 'Forward read');
   assert.equal(await page.locator('#referenceNotes .server-warn').count(), 0);
@@ -153,6 +164,7 @@ test('changed inputs lock traces and exports, and a rejected overlap stays flagg
 
 test('a circular GenBank map is read across its origin, and unusable references are explained', () => withPage(async page => {
   await analyze(page);
+  await openSection(page, '#referenceDetails');
   await compare(page, '>first\nACGT\n>second\nACGT');
   const input = page.getByLabel('Reference sequence');
   assert.equal(await page.locator('#referenceError').textContent(), 'Use exactly one FASTA record.');
@@ -169,7 +181,7 @@ test('a circular GenBank map is read across its origin, and unusable references 
   await page.locator('#referenceLoaded').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#referenceName').textContent(), 'dropped');
   assert.equal((await rows(page)).length, 3);
-  await page.getByRole('button', { name: 'Use another reference' }).click();
+  await page.getByRole('button', { name: 'Change reference' }).click();
 
   const file = page.getByLabel('or choose a file');
   await file.setInputFiles({ name: 'map.dna', mimeType: 'application/octet-stream', buffer: Buffer.from([9, 0, 0, 0, 14, 83, 110, 97, 112, 71]) });
@@ -182,20 +194,24 @@ test('a circular GenBank map is read across its origin, and unusable references 
   await file.setInputFiles({ name: 'pToy.gb', mimeType: 'text/plain', buffer: Buffer.from(
     `LOCUS       Exported     ${plasmid.length} bp ds-DNA     circular SYN 01-JAN-2026\nORIGIN\n${lines.join('\n')}\n//\n`) });
   await page.locator('#referenceLoaded').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#referenceLoaded p').textContent(), `pToy${plasmid.length.toLocaleString('en-US')} bases, circular`);
-  assert.match(await page.locator('#referenceSummary').textContent(), /100\.0%363 \/ 363 compared bases.*0None in the compared bases/);
-  assert.match(await page.locator('#referenceSpan').textContent(), /reference bases 1,064–1,263 and 1–163 of 1,263 on the opposite strand/);
+  assert.equal(await page.locator('#referenceLoaded p').textContent(), 'No differencespToy: 363 bases checked');
+  assert.equal(await page.locator('#referenceNotes').textContent(), '', 'the strand does not matter without a difference');
+  assert.equal(await page.locator('#referenceVerdict.is-match').count(), 1);
+  assert.match((await exportAs(page, 'Download comparison (.txt)')).content, /reference bases 1,064–1,263 and 1–163 of 1,263 on the opposite strand/);
   assert.equal(await page.getByRole('button', { name: 'Download differences (.tsv)' }).isVisible(), false);
 
-  await page.getByRole('button', { name: 'Use another reference' }).click();
+  await page.getByRole('button', { name: 'Change reference' }).click();
   await compare(page, dna(600));
-  assert.equal(await page.locator('#referenceSummary').textContent(), 'This sequence does not match the reference. Check that you chose the right one.');
+  assert.deepEqual(await outcome(page), ['No match', 'check that this is the right reference']);
+  assert.equal(await page.locator('#referenceVerdict.is-match').count(), 0);
   assert.equal(await page.locator('#referenceResult').isVisible(), false);
 }));
 
 test('the comparison fits a phone and works by keyboard', () => withPage(async page => {
   await analyze(page);
   const scattered = [...strict].map((base, i) => i % 9 === 4 ? other(base) : base).join('');
+  await page.locator('#referenceDetails > summary').focus();
+  await page.keyboard.press('Enter');
   await page.getByLabel('Reference sequence').fill(scattered);
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');

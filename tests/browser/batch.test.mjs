@@ -602,7 +602,6 @@ test('one reference checks all samples, including those analyzed later', () => w
   await button(page, 'Compare with a reference').click();
   await page.waitForFunction(() => document.activeElement.id === 'referenceText');
   assert.match(await page.locator('#batchSampleTitle').textContent(), /^Half /, 'opens a sample so the reference can be added');
-  assert.match(await page.locator('#referenceSection').textContent(), /also checks the other samples in the list/);
 
   // A primer trim that changed nothing cannot be compared, so the button moves to another tab.
   await openSample(page, 'P1');
@@ -617,17 +616,17 @@ test('one reference checks all samples, including those analyzed later', () => w
   await button(page, 'Compare').click();
   const line = name => row(page, name).locator('.batch-result > div').last().textContent();
   await page.waitForFunction(() => document.querySelectorAll('#batchTable tbody tr').length === [...document.querySelectorAll('.batch-result')].filter(cell => cell.textContent.includes('Reference: ')).length);
-  assert.equal(await line('P2'), 'Reference: 1 difference in 62 bases');
-  assert.equal(await line('P1'), 'Reference: 2 differences in 61 bases');
+  assert.equal(await line('P2'), 'Reference: 1 difference');
+  assert.equal(await line('P1'), 'Reference: 2 differences');
   assert.equal(await line('Other'), 'Reference: no match');
   assert.equal(await line('P4'), 'Reference: not compared');
-  assert.equal(await line('Half'), 'Reference: 1 difference in 63 bases, 59 bases not matched', 'one base of the flank matches by chance');
+  assert.equal(await line('Half'), 'Reference: 1 difference, 59 bases not matched', 'one base of the flank matches by chance');
   assert.match(await page.locator('#batchStatus').textContent(), /Full merge compared with Expected insert\./);
 
   await addFiles(page, pair(3));
   await page.locator('#batchAnalyzeBtn').click();
   await batchStatus(page, /1 of 1 sample analyzed/);
-  assert.match(await line('P3'), /^Reference: \d differences? in \d\d bases$/);
+  assert.match(await line('P3'), /^Reference: (no|\d) differences?$/);
   const { files, summary } = await downloadZip(page);
   assert.deepEqual(summary.map(({ sample, reference_differences }) => [sample, reference_differences]).sort(),
     [['Half', '1'], ['Other', 'no match'], ['P1', '2'], ['P2', '1'], ['P3', summary.find(({ sample }) => sample === 'P3').reference_differences], ['P4', 'not compared']]);
@@ -639,7 +638,7 @@ test('one reference checks all samples, including those analyzed later', () => w
   const view = await page.locator('#referenceDifferences button').first().elementHandle();
   for (const cutoff of ['0.2', '0.1']) await page.locator('#mottCutoff').fill(cutoff);
   assert.deepEqual([await view.isEnabled(), await view.evaluate(node => node.isConnected)], [true, true], 'the list is kept, so focus can return to it');
-  await button(page, 'Use another reference').click();
+  await button(page, 'Change reference').click();
   assert.equal(await page.locator('#batchTable').getByText('Reference: ').count(), 0);
   assert.equal(await button(page, 'Compare with a reference').isEnabled(), true);
 }));
