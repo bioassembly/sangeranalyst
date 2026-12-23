@@ -25,7 +25,7 @@ npm run build     # build to dist/
 npm run preview   # serve dist/
 ```
 
-CI (`.github/workflows/ci.yml`) runs unit and browser tests, builds the site, and checks the generated HTML on PRs and pushes to `main`. Run `npm test`, `npm run test:browser`, `npm run build`, and `npx --yes html-validate dist/index.html` before pushing changes to the app.
+CI (`.github/workflows/ci.yml`) runs unit and browser tests, builds the site, and checks the generated HTML on PRs and pushes to `main`. Run `npm test`, `npm run test:browser`, `npm run build`, and `npx --yes html-validate dist/index.html` before pushing changes to the app. Browser tests use a server that already runs on port 4321. Set `SANGER_TEST_PORT=8080` to test another checkout beside it.
 
 ## Commits
 

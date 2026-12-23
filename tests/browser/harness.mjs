@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-export const origin = 'http://127.0.0.1:4321';
+// Another port runs the tests beside a development server that shows a different checkout.
+// The local API accepts 4321 and 8080.
+const port = process.env.SANGER_TEST_PORT || '4321';
+export const origin = `http://127.0.0.1:${port}`;
 export const api = 'http://127.0.0.1:8000/process';
 const page = `${origin}/sangeranalyst/`;
 let server, browser;
@@ -18,7 +21,7 @@ before(async () => {
   if (!await responds(1000)) {
     const astro = fileURLToPath(new URL('../../node_modules/astro/', import.meta.url));
     const { bin } = JSON.parse(await readFile(join(astro, 'package.json'), 'utf8'));
-    server = spawn(process.execPath, [join(astro, bin.astro), 'dev', '--host', '127.0.0.1'], { stdio: 'pipe', env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } });
+    server = spawn(process.execPath, [join(astro, bin.astro), 'dev', '--host', '127.0.0.1', '--port', port], { stdio: 'pipe', env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } });
     let output = '';
     for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { output += chunk; });
     // The first request also builds the page, which takes a while on a busy machine.
