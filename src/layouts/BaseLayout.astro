@@ -49,7 +49,7 @@ const jsonLd = {
           name: 'What file types does SangerAnalyst support?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Applied Biosystems .ab1 or .abi chromatogram files, either one read or a forward and reverse pair. Primers are optional and can be uploaded as FASTA (.fasta/.fa/.txt) or pasted directly as sequence text.',
+            text: 'Applied Biosystems .ab1 chromatograms (.abi works too): a single read, a forward and reverse pair, or a whole batch. Primers are optional — upload them as FASTA (.fasta, .fa, .fna, .txt) or paste the sequence directly.',
           },
         },
         {
@@ -73,7 +73,7 @@ const jsonLd = {
           name: 'Can SangerAnalyst detect heterozygotes or mixed templates?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. Secondary peaks above your threshold that corroborate a forward–reverse disagreement are called as IUPAC ambiguity codes (R, Y, K, M, S, W) in the consensus, following PolyPhred-style mutation-detection practice. Secondary peaks that both reads share are reported in an additional consensus with ambiguity codes. A warning marks where a read turns into two shifted sequences, for example after a heterozygous insertion or deletion.',
+            text: 'Yes. Secondary peaks above your threshold are called as IUPAC ambiguity codes (R, Y, K, M, S, W) — in a pair, only when both reads back them up. And if a read splits into two overlapping sequences, for example after a heterozygous indel, a warning takes you to the spot where it starts.',
           },
         },
         {
@@ -89,7 +89,7 @@ const jsonLd = {
           name: 'Can I analyze several samples at once?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. Turn on Multiple samples and add up to 96 samples as files or a folder. Forward and reverse files are paired by name. You can review each sample and download all FASTAs, reports, and a summary table as one ZIP.',
+            text: 'Yes — turn on Multiple samples and drop in all your files or a whole folder, up to 96 samples at a time. Forward and reverse reads are matched by file name, and everything downloads as a single ZIP.',
           },
         },
         {
@@ -97,7 +97,7 @@ const jsonLd = {
           name: 'Can I compare my sequence with a reference?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. Below the results, paste or upload a FASTA or GenBank reference. The page lists every substitution, insertion, and deletion with links to the chromatograms. In a batch, one reference checks all assembled samples and single reads. The reference stays in your browser.',
+            text: 'Yes — open Compare with a reference below your results and paste or upload the sequence you expect. Every difference is listed with a link to its peaks, and one reference can check a whole batch.',
           },
         },
         {
@@ -105,7 +105,7 @@ const jsonLd = {
           name: 'Are my chromatograms stored?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'No. The server reads them in memory and never saves them. The results go to your browser, and the server keeps no copy. Its log records settings, read quality, and errors, without sequences or file names.',
+            text: 'No. Your files are processed in memory and gone once you have your results. Only technical details such as read length and quality are logged — never your sequences or file names.',
           },
         },
         {

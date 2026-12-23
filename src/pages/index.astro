@@ -606,7 +606,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Use Applied Biosystems <code>.ab1</code> or <code>.abi</code> chromatograms. Turn on <strong>Single chromatogram</strong> to upload one read. For a consensus, upload the forward and reverse reads. Optional primers can be uploaded as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or pasted in.</p>
+            <p>Applied Biosystems <code>.ab1</code> chromatograms (<code>.abi</code> works too): a single read, a forward and reverse pair, or a whole batch. Primers are optional — upload them as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or paste the sequence directly.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -633,8 +633,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>The FASTA with ambiguity codes appears when a secondary peak adds a possible base at a passing call. Click a highlighted base to check the trace. In a paired consensus, a secondary peak can support an ambiguity code when the reads disagree. When both reads agree on a base but show the same secondary peak, a second FASTA with ambiguity codes appears below the consensus.</p>
-            <p>After a heterozygous insertion or deletion, a read shows two shifted sequences from that base on. A warning names the affected bases, opens the chromatogram where they start, and gives the size of the shift if the peaks fit one.</p>
+            <p>Yes. Secondary peaks above your threshold are called as IUPAC ambiguity codes (R, Y, K, M, S, W) — in a pair, only when both reads back them up. And if a read splits into two overlapping sequences, for example after a heterozygous indel, a warning takes you to the spot where it starts.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -652,7 +651,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes. Turn on <strong>Multiple samples</strong> and add up to 96 samples as files or a folder. Forward and reverse files are paired by name. You can review each sample and download all FASTAs, reports, and a summary table as one ZIP.</p>
+            <p>Yes — turn on <strong>Multiple samples</strong> and drop in all your files or a whole folder, up to 96 samples at a time. Forward and reverse reads are matched by file name, and everything downloads as a single ZIP.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -661,7 +660,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes. Below the results, paste or upload a FASTA or GenBank reference. The page lists every substitution, insertion, and deletion with links to the chromatograms. In a batch, one reference checks all assembled samples and single reads. The reference stays in your browser.</p>
+            <p>Yes — open <strong>Compare with a reference</strong> below your results and paste or upload the sequence you expect. Every difference is listed with a link to its peaks, and one reference can check a whole batch.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -670,7 +669,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>No. The server reads them in memory and never saves them. The results go to your browser, and the server keeps no copy. Its log records settings, read quality, and errors, without sequences or file names.</p>
+            <p>No. Your files are processed in memory and gone once you have your results. Only technical details such as read length and quality are logged — never your sequences or file names.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -772,7 +771,7 @@ const readTabs = [
             <input id="fb_request" type="checkbox" checked />
             <span>Include the request ID from the server log: <code id="fbRequestId"></code></span>
           </label>
-          <p>It finds your analysis in the server log. The log holds no sequences or file names.</p>
+          <p>It helps to find your analysis in the server log, which holds no sequences or file names.</p>
         </div>
         <div class="actions">
           <button type="button" class="btn-send" id="sendFeedbackBtn">Send</button>
