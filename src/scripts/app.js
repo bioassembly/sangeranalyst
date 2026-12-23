@@ -16,7 +16,8 @@ import {
 import { createRunState, sampleSlug } from './runstate.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, outputFasta, outputName, outputReport } from './outputs.js';
 import { attachBatchPanel } from './batchPanel.js';
-import { readFastaWindow } from './evidence.js';
+import { readCalls, readFastaWindow } from './evidence.js';
+import { describeEvidence } from './referenceReport.js';
 import { attachReferencePanel } from './referencePanel.js';
 import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings, mixedSignalOf } from './results.js';
 
@@ -660,6 +661,15 @@ function markFastaPosition(id, position) {
   }
 }
 
+// What each read shows at one base of an output, such as { forward: 'A, Q12', reverse: 'no base' }.
+function describeCalls(id, position) {
+  const calls = readCalls(runState.result, id);
+  return calls && Object.fromEntries(Object.entries(calls).map(([read, list]) => {
+    const call = list[position - 1];
+    return [read, describeEvidence(call && { bases: call.base === '-' ? '' : call.base, phred: call.phred })];
+  }));
+}
+
 function updateBaseEditor() {
   const context = editContext();
   const edits = manualEdits.get(editorOutput);
@@ -677,11 +687,10 @@ function updateBaseEditor() {
     evidence.textContent = active ? 'Enter a position in this FASTA.' : '';
     return;
   }
-  const { automatic, site } = context;
+  const { automatic, position } = context, calls = describeCalls(editorOutput, position);
   editValue.value = edited ?? automatic;
-  const call = base => base === '-' ? 'gap' : base;
-  const calls = site ? ` Aligned calls are ${call(site.forwardBase)} (forward) and ${call(site.reverseBase)} (reverse).` : '';
-  evidence.textContent = `Automatic base ${automatic}.${calls}${edited ? ` Exported base ${edited}.` : ''}`;
+  evidence.textContent = [`Automatic base: ${automatic}.`, calls && `Forward read: ${calls.forward}. Reverse read: ${calls.reverse}.`,
+    edited && `Exported base: ${edited}.`].filter(Boolean).join(' ');
 }
 
 function showBaseEditor(id) {
@@ -987,8 +996,10 @@ function inspectResultBase(id, site, source, conflictIndex) {
   }
   const label = resultTabs.find(tab => tab.dataset.output === id).textContent;
   const panel = document.querySelector(`[data-output-panel="${id}"]`);
-  const positions = read ? [`Original .ab1 base ${focused.forward ?? focused.reverse}`]
-    : [focused.forward && `Forward .ab1: base ${focused.forward}`, focused.reverse && `Reverse .ab1: base ${focused.reverse}`].filter(Boolean);
+  const calls = describeCalls(id, site.position), called = direction => calls ? ` (${calls[direction]})` : '';
+  const positions = read ? [`Original .ab1 base ${focused.forward ?? focused.reverse}${called(READ_DIRECTIONS[id])}`]
+    : [['Forward', 'forward'], ['Reverse', 'reverse']].map(([name, direction]) => focused[direction]
+      ? `${name} .ab1: base ${focused[direction]}${called(direction)}` : calls && `${name} read: ${calls[direction]}`).filter(Boolean);
   const code = site.base || (uncalled ? 'N' : '');
   openTraceReview([
     `${label}: ${read ? 'FASTA' : 'consensus'} base ${site.position}${code ? ` (${code})` : ''}`,

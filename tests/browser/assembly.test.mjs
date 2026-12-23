@@ -555,10 +555,10 @@ test('single-read FASTA shows trace links and hides redundant ambiguity codes af
   assert.ok(rTop < hTop && hTop < nTop);
   assert.equal(await page.locator('#readFLegend').textContent(), 'N = Unknown base');
   await page.locator('#readFMixed').getByRole('button', { name: 'View R at FASTA base 1' }).click();
-  assert.match(await page.locator('#traceReviewLabel').textContent(), /FASTA base 1 \(R\).*\nOriginal .ab1 base 4/);
+  assert.match(await page.locator('#traceReviewLabel').textContent(), /FASTA base 1 \(R\).*\nOriginal .ab1 base 4\n/, 'no calls, because this file has another length');
   await page.getByRole('button', { name: 'Back to result ↓' }).click();
   await page.locator('#readF').getByRole('button', { name: 'View N at FASTA base 6' }).click();
-  assert.match(await page.locator('#traceReviewLabel').textContent(), /Original .ab1 base 9/);
+  assert.match(await page.locator('#traceReviewLabel').textContent(), /Original .ab1 base 9\n/);
   await page.getByRole('button', { name: 'Back to result ↓' }).click();
   const primaryDownload = page.locator('.download-fasta-btn[data-target="readF"]');
   const mixedDownload = page.locator('.download-fasta-btn[data-target="readFMixed"]');
@@ -693,7 +693,9 @@ test('a mixed base confirmed by both reads has its own FASTA and opens both trac
   });
   await page.getByRole('button', { name: 'Inspect mixed base R at consensus base 5' }).click();
   assert.equal(await page.locator('#traceReviewLabel').textContent(),
-    'High confidence: consensus base 5 (R)\nForward .ab1: base 5\nReverse .ab1: base 393\nBlue outlines mark the selected bases.');
+    'High confidence: consensus base 5 (R)\nForward .ab1: base 5 (A, Q10)\nReverse .ab1: base 393 (A, Q46)\nBlue outlines mark the selected bases.');
+  await page.locator('#consensusEditor summary').click();
+  assert.equal(await page.locator('#editBaseEvidence').textContent(), 'Automatic base: A. Forward read: A, Q10. Reverse read: A, Q46.');
   await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
   assert.equal(await page.locator('#fullMixed').isVisible(), false);
 }));
@@ -1009,7 +1011,7 @@ test('local Flask smoke: bundled chromatograms assemble and export', { skip: !pr
     await page.locator(`#${id} .conflict-base[data-conflict-index="1"]`).click();
     assert.match(await page.locator(`#${id}Conflicts`).textContent(), /Read quality: forward Q\d+, reverse Q\d+/);
     assert.match(await page.locator('#traceReviewLabel').textContent(), new RegExp(`consensus base ${position}\n`));
-    assert.deepEqual((await page.locator('#traceReviewLabel').textContent()).split('\n').slice(1), ['Forward .ab1: base 15', 'Reverse .ab1: base 354', 'Blue outlines mark the selected bases.']);
+    assert.deepEqual((await page.locator('#traceReviewLabel').textContent()).split('\n').slice(1), ['Forward .ab1: base 15 (A, Q8)', 'Reverse .ab1: base 354 (C, Q61)', 'Blue outlines mark the selected bases.']);
     assert.equal(await page.locator('#traceReviewLabel').evaluate(el => getComputedStyle(el).whiteSpace), 'pre-line');
     assert.match(await page.locator('#traceCanvasF').getAttribute('aria-label'), /original read base 15/);
     assert.match(await page.locator('#traceCanvasR').getAttribute('aria-label'), /original read base 354/);
@@ -1066,12 +1068,11 @@ test('local Flask: each N in the Full Merge FASTA opens the original read positi
   await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
   const uncalled = page.locator('#full .uncalled-base');
   assert.equal(await uncalled.count(), 3);
-  for (const [index, rawPosition] of [386, 385, 384].entries()) {
+  for (const [index, [rawPosition, call]] of [[386, 'G, Q14'], [385, 'T, Q16'], [384, 'A, Q15']].entries()) {
     const base = uncalled.nth(index);
     await base.click();
     const review = await page.locator('#traceReviewLabel').textContent();
-    assert.match(review, new RegExp(`consensus base ${12 + index} .*\\nReverse \\.ab1: base ${rawPosition}`));
-    assert.doesNotMatch(review, /Forward \.ab1/);
+    assert.equal(review, `Full merge: consensus base ${12 + index} (N)\nForward read: not covered\nReverse .ab1: base ${rawPosition} (${call})\nBlue outlines mark the selected bases.`);
     await page.getByRole('button', { name: 'Back to result' }).click();
     assert.equal(await base.evaluate(el => el === document.activeElement), true);
   }
@@ -1094,11 +1095,12 @@ test('local Flask: each N in the Full Merge FASTA opens the original read positi
   }), true);
   await position.fill('12');
   assert.equal(await marker.textContent(), 'N');
+  assert.equal(await page.locator('#editBaseEvidence').textContent(), 'Automatic base: N. Forward read: not covered. Reverse read: G, Q14.');
   assert.equal(await page.locator('#full .uncalled-base .fasta-selected-base').count(), 1);
   await page.getByLabel('Use base').selectOption('A');
   await page.getByRole('button', { name: 'Apply base', exact: true }).click();
   await page.getByRole('button', { name: 'Review edited base 12', exact: true }).click();
-  assert.match(await page.locator('#traceReviewLabel').textContent(), /consensus base 12 \(A\)\nReverse .ab1: base 386/);
+  assert.match(await page.locator('#traceReviewLabel').textContent(), /consensus base 12 \(A\)\nForward read: not covered\nReverse .ab1: base 386 \(G, Q14\)/);
   await page.getByRole('button', { name: 'Back to result' }).click();
   await page.getByRole('button', { name: 'Restore base', exact: true }).click();
   await page.locator('#qPhred').fill('21');

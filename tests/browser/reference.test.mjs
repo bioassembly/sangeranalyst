@@ -58,7 +58,7 @@ test('a pasted reference lists each difference, opens its trace, and exports the
   const view = page.locator('#referenceDifferences button').first();
   await view.click();
   const label = await page.locator('#traceReviewLabel').textContent();
-  const [, ...bases] = label.match(new RegExp(`High confidence: consensus base 101 \\(${strict[100]}\\)\nForward .ab1: base (\\d+)\nReverse .ab1: base (\\d+)`));
+  const [, ...bases] = label.match(new RegExp(`High confidence: consensus base 101 \\(${strict[100]}\\)\nForward .ab1: base (\\d+) .*\nReverse .ab1: base (\\d+) `));
   // The scores in the table belong to the same .ab1 bases that the traces show.
   const scores = await Promise.all(['fwd_control', 'rev_control'].map(async (name, i) =>
     parseABIF(Uint8Array.from(await readFile(new URL(`../../public/demo/${name}.ab1`, import.meta.url))).buffer).qual[bases[i] - 1]));
@@ -113,7 +113,7 @@ test('the comparison follows tabs, both read FASTAs, manual edits, and new analy
   assert.equal(mixed[3], String(at + 1));
   assert.match(await page.locator('#referenceSummary').textContent(), /also 1 mixed base/);
   await page.locator('#referenceDifferences tr', { hasText: 'Mixed base' }).getByRole('button').click();
-  assert.match(await page.locator('#traceReviewLabel').textContent(), new RegExp(`Reverse read: FASTA base ${at + 1} \\(${code}\\)`));
+  assert.match(await page.locator('#traceReviewLabel').textContent(), new RegExp(`Reverse read: FASTA base ${at + 1} \\(${code}\\)\nOriginal .ab1 base \\d+ \\(${read[at]}, Q\\d+\\)\n`));
 
   await openTab(page, 'High confidence');
   assert.equal(await page.locator('#referenceChoice').isVisible(), false);
