@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { differenceEvidence, readCalls } from '../src/scripts/evidence.js';
+import { compareToReference, parseReference, reverseComplement } from '../src/scripts/reference.js';
+import { describeEvidence, referenceDifferencesTsv, referenceReportText, renderDifferenceRows } from '../src/scripts/referenceReport.js';
+import { readAssemblyAlignment } from '../src/scripts/results.js';
+
+// The score of every base equals its .ab1 position, plus 20 in the reverse read.
+const scores = (length, extra = 0) => Array.from({ length }, (_, i) => i + 1 + extra);
+const outputs = { consensus_full: '>full\nACGTACGTTGCA\n', consensus_strict: '>strict\nGTACGTTG\n' };
+const summary = { orientation: 'revcomp', trim_f: [2, 11, 12], trim_r: [1, 11, 12], alignment: {
+  schema_version: 1, forward: 'ACGTAC-TTG--', reverse: '--GTACGTTGCA', overlap_span: [2, 10],
+  outputs: { consensus_full: { span: [0, 12] }, consensus_strict: { span: [2, 10] } },
+} };
+const pair = {
+  outputs, alignment: readAssemblyAlignment(summary, outputs), readWindows: { forward: [2, 11, 12], reverse: [1, 11, 12] },
+  baseCalls: { forward: { bases: 'NNACGTACTTGN', qual: scores(12) }, reverse: { bases: 'NTGCAACGTACN', qual: scores(12, 20) } },
+};
+const at = (sequenceStart, sequenceEnd, observed, reference = '') => ({
+  type: observed ? 'insertion' : 'deletion', observed, reference, sequenceStart, sequenceEnd,
+});
+
+test('each difference shows the bases of both reads and their lowest score', () => {
+  const calls = readCalls(pair, 'full'), comparison = { rows: { sequence: 'ACGTACGTTGCA', reference: '-'.repeat(12) }, sequenceSpan: [0, 12], reversed: false };
+  assert.deepEqual([calls.forward.length, calls.reverse.length], [12, 12]);
+  const evidence = (...difference) => Object.values(differenceEvidence(at(...difference), calls, comparison))
+    .map(item => item && [item.bases, item.phred, item.differs]);
+  assert.deepEqual(evidence(5, 5, 'A'), [['A', 7, false], ['A', 29, false]]);
+  assert.deepEqual(evidence(4, 6, 'TAC'), [['TAC', 6, false], ['TAC', 28, false]]);
+  // The forward read skips base 7. Bases 6 and 8 beside it have the scores 8 and 9.
+  assert.deepEqual(evidence(7, 7, 'G'), [['', 8, true], ['G', 27, false]]);
+  assert.deepEqual(evidence(1, 1, 'A'), [['A', 3, false], null]);
+  // Deletions lie between two bases, and a read has to reach both.
+  assert.deepEqual(evidence(4, 5, '', 'G'), [['', 6, false], ['', 29, false]]);
+  assert.deepEqual(evidence(10, 11, '', 'A'), [null, ['', 23, false]]);
+  // Changes are written in the direction of the reference.
+  assert.equal(differenceEvidence(at(4, 6, 'GTA', 'CCC'), calls, { reversed: true }).forward.bases, 'GTA');
+});
+
+test('positions follow the selected output and its FASTA with ambiguity codes', () => {
+  for (const target of ['strict', 'strictMixed']) {
+    const { forward, reverse } = readCalls(pair, target);
+    assert.deepEqual([forward[0], reverse[0], forward[4], reverse.length], [{ base: 'G', phred: 5 }, { base: 'G', phred: 31 }, { base: '-', phred: null }, 8]);
+  }
+  assert.equal(readCalls({ ...pair, alignment: null }, 'full'), null);
+  const withoutScores = readCalls({ ...pair, baseCalls: { forward: null, reverse: { bases: '', qual: null } } }, 'full');
+  const { forward, reverse } = differenceEvidence(at(5, 5, 'A', 'G'), withoutScores, { reversed: false });
+  assert.deepEqual([forward.bases, forward.phred, reverse.bases, reverse.phred], ['A', null, 'A', null]);
+});
+
+test('a read FASTA shows the original call below an N, but no other letters of the file', () => {
+  const calls = readCalls(pair, 'readR');
+  assert.deepEqual(Object.keys(calls), ['reverse']);
+  assert.deepEqual([calls.reverse[0], calls.reverse.length], [{ base: 'T', phred: 22 }, 10]);
+  assert.equal(readCalls({ ...pair, baseCalls: { forward: null, reverse: null } }, 'readR'), null);
+  assert.equal(readCalls({ ...pair, readWindows: { reverse: [1, 11, 13] } }, 'readR'), null, 'another version of the file');
+
+  const letters = 'NA<IMG SRC=X ONERROR=B>TN';
+  const crafted = readCalls({ ...pair, readWindows: { reverse: [1, 24, 25] }, baseCalls: { reverse: { bases: letters, qual: null } } }, 'readR');
+  assert.equal(crafted.reverse.map(({ base }) => base).join(''), 'ANNMGNSRCNNNNNNRRNRNBNT');
+  const uncalled = { type: 'uncalled', reference: 'A', observed: 'N', referenceStart: 1, referenceEnd: 1, sequenceStart: 1, sequenceEnd: 1 };
+  const html = renderDifferenceRows([uncalled], { calls: { forward: [{ base: '<b>', phred: 5 }] }, comparison: { reversed: false } });
+  assert.match(html, /<td><span>&lt;b&gt;, Q5<\/span><\/td>/, 'escaped in any case');
+});
+
+// Base calls from a row. A space means that the read does not reach the column.
+const callsOf = (row, phred) => [...row].map((base, i) => base === ' ' ? null : { base, phred: base === '-' ? null : phred(i) });
+const start = 'GATTACAGGCTTAACCGTATGCC', end = 'TGTTAGCAATCGGATCTGACC';
+
+test('insertions and deletions in repeats show the bases that each read really has', () => {
+  // The part of the FASTA and of the reference between the same ends, then rows of one read with
+  // their evidence: its bases, and whether they differ. The other read has the FASTA without gaps.
+  const cases = [
+    ['AAAA', 'AAA', { AAAA: ['A', false], '-AAA': ['', true], 'AAA-': ['', true], 'A--A': ['', true] }],
+    ['AAAA', 'AA', { AAAA: ['AA', false], 'AA-A': ['A', true] }],
+    ['AAAA', 'AAAAA', { AAAA: ['', false], 'AA-A': ['', false] }],
+    ['CATCAT', 'CAT', { CATCAT: ['CAT', false], 'CATC-T': ['CT', true], '---CAT': ['', true] }],
+    ['CACACA', 'CACA', { CACACA: ['CA', false], 'CAC-CA': ['C', true], '--CACA': ['', true] }],
+    ['GTTAC', '', { GTTAC: ['GTTAC', false], 'GTT-C': ['GTTC', true] }],
+    ['GNTAC', '', { GTTAC: ['GTTAC', false], 'G-TAC': ['GTAC', true] }, 'GTTAC'],
+    // The read has another base in front of the repeat.
+    ['AAAAA', 'AAAA', { TAAAA: ['T', true] }],
+    // The FASTA has an N, an ambiguity code, or an edited base in the run. The reads do not.
+    ['AANAAA', 'AAAAA', { 'A-AAAA': ['', true], 'AAAAA-': ['', true], AAAAAA: ['A', false] }, 'AAAAAA'],
+    ['AARAAA', 'AAAAA', { 'A-AAAA': ['', true], 'AAAAA-': ['', true], AAAAAA: ['A', false] }, 'AAAAAA'],
+    ['AACAAA', 'AAAAA', { 'A-AAAA': ['', true], 'AAAAA-': ['', true], AAAAAA: ['A', true] }, 'AAAAAA'],
+    // A change of another base in the same run.
+    ['AAAAAA', 'AAAAG', { 'AAAAA-': ['', true], '-AAAAA': ['', true], AAAAAA: ['A', false] }],
+  ];
+  for (const reversed of [false, true]) {
+    const strand = row => reversed ? [...row].reverse().map(base => base === '-' ? base : reverseComplement(base)).join('') : row;
+    for (const [middle, expected, rows, other = middle] of cases) {
+      const comparison = compareToReference(strand(start + middle + end), parseReference(`>ref\n${start}${expected}${end}`));
+      const change = comparison.differences.find(({ reference, observed }) => !reference || !observed);
+      for (const [row, [bases, differs]] of Object.entries(rows)) {
+        const calls = middle => callsOf(strand(start + middle + end), () => 40);
+        const { forward } = differenceEvidence(change, { forward: calls(row), reverse: calls(other) }, comparison);
+        assert.deepEqual([forward.bases, forward.differs, forward.partly, forward.phred], [bases, differs, false, 40],
+          `${middle} against ${expected || 'nothing'}, read ${row}, ${reversed ? 'opposite' : 'same'} strand`);
+      }
+    }
+  }
+});
+
+test('the weakest base of a repeat stands for an extra or missing one', () => {
+  const sequence = `${start}AAAA${end}`, comparison = compareToReference(sequence, parseReference(`>ref\n${start}AAA${end}`));
+  const phred = i => i === start.length + 1 ? 14 : 50;
+  const { forward, reverse } = differenceEvidence(comparison.differences[0], {
+    forward: callsOf(sequence, phred), reverse: callsOf(`${start}AAA-${end}`, phred),
+  }, comparison);
+  assert.deepEqual([forward.phred, reverse.phred], [14, 14]);
+});
+
+test('a read that ends inside a difference is only partly covered', () => {
+  const insert = 'GAAGTCCGATACGGTTCAGATTCACCGTGAATCTTGG', sequence = `${start}${insert}${end}`;
+  const evidence = (row, target) => {
+    const comparison = compareToReference(sequence, parseReference(`>ref\n${target}`));
+    return differenceEvidence(comparison.differences[0], { forward: callsOf(row.padEnd(sequence.length), () => 40) }, comparison).forward;
+  };
+  const part = evidence(`${start}${insert.slice(0, 20)}`, start + end);
+  assert.deepEqual(part, { bases: insert.slice(0, 20), phred: 40, partly: true, differs: false });
+  assert.equal(describeEvidence(part), 'GAAGTCCGAT… (20 bases), Q40, partly covered');
+  assert.equal(evidence(`${start}${insert.slice(0, 19)}C`, start + end).differs, true);
+  assert.equal(evidence(start, start + end), null);
+
+  // The read ends inside the run, so its number of bases stays unknown.
+  const run = `${start}AAAA${end}`, comparison = compareToReference(run, parseReference(`>ref\n${start}AAAAA${end}`));
+  const { forward } = differenceEvidence(comparison.differences[0], { forward: callsOf(`${start}AAA`.padEnd(run.length), () => 40) }, comparison);
+  assert.deepEqual([forward.partly, describeEvidence(forward)], [true, 'partly covered']);
+});
+
+test('the table, the report and the TSV describe the evidence', () => {
+  const item = (bases, phred, partly = false) => ({ bases, phred, partly });
+  assert.deepEqual([item('T', 58), item('', 40), item('', null), item('ACGTTGACGTTGA', 9), null].map(describeEvidence),
+    ['T, Q58', 'no base, Q40', 'no base', 'ACGTTGACGT… (13 bases), Q9', 'not covered']);
+
+  const region = 'GATTACAGGCTTAACCGTATGCCATTGACCGTTAGCAATCGGATCTGACC';
+  const sequence = `${region.slice(0, 20)}A${region.slice(21, 40)}${region.slice(41)}`; // G → A at 21, a G deleted at 41
+  const reference = { ...parseReference(`>ref\n${region}`), hash: 'hash' };
+  const comparison = compareToReference(sequence, reference);
+  assert.deepEqual(comparison.differences.map(({ type }) => type), ['substitution', 'deletion']);
+  const calls = { forward: callsOf(sequence.slice(0, 30).padEnd(sequence.length), () => 50),
+    reverse: callsOf(`${sequence.slice(0, 20)}G${sequence.slice(21)}`, i => i === 20 ? 8 : 60) };
+  const cells = shown => renderDifferenceRows(comparison.differences, { comparison, calls: shown }).split('</tr>').slice(0, 2).map(row => row.match(/<td>.*?<\/td>/g)[2]);
+  assert.deepEqual(cells(calls), [
+    '<td><span>F<i>orward</i>: A, Q50</span><span>R<i>everse</i>: <mark class="aln-mismatch">G, Q8</mark></span></td>',
+    '<td><span>F<i>orward</i>: not covered</span><span>R<i>everse</i>: no base, Q60</span></td>',
+  ]);
+  assert.equal(cells({ reverse: calls.forward })[0], '<td><span>A, Q50</span></td>', 'a read tab needs no name');
+  const report = shown => referenceReportText({ comparison, reference, name: 'Sample', sequence, warning: '', calls: shown });
+  assert.match(report(calls), /^Substitution: G → A, reference 21, FASTA 21; forward read: A, Q50; reverse read: G, Q8$/m);
+  assert.match(report(calls), /^Deletion: G deleted, .*; forward read: not covered; reverse read: no base, Q60$/m);
+  assert.match(report({ reverse: calls.reverse }), /FASTA 21; read: G, Q8$/m);
+  const rows = [calls, { reverse: calls.reverse }, null].flatMap(shown => referenceDifferencesTsv([{ name: 'x', reference, comparison, calls: shown }])
+    .split('\n').slice(1, 3).map(row => row.split('\t').slice(11)));
+  assert.deepEqual(rows, [
+    ['full', 'A', '50', 'full', 'G', '8'], ['none', '', '', 'full', 'no base', '60'],
+    ['', '', '', 'full', 'G', '8'], ['', '', '', 'full', 'no base', '60'],
+    ['', '', '', '', '', ''], ['', '', '', '', '', ''],
+  ]);
+  assert.doesNotMatch(renderDifferenceRows(comparison.differences), /covered|Q\d/);
+  assert.doesNotMatch(report(null), /read:|Phred/);
+});

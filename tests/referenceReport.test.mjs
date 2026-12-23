@@ -78,7 +78,9 @@ test('exported tables join comparisons and neutralize spreadsheet formulas', () 
     { type: 'insertion', reference: '', observed: 'GAT', referenceStart: 5, referenceEnd: 6, sequenceStart: 7, sequenceEnd: 9 }] };
   const entry = name => ({ name, reference: { name: '@SUM(A1)\tx', hash: 'abc' }, comparison });
   assert.deepEqual(referenceDifferencesTsv([entry('one'), entry('=two')]).split('\n'), [
-    'sequence\treference\treference_sha256\tstrand\ttype\treference_start\treference_end\treference_bases\tsequence_bases\tsequence_start\tsequence_end',
-    "one\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9",
-    "'=two\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9", '']);
+    'sequence\treference\treference_sha256\tstrand\ttype\treference_start\treference_end\treference_bases\tsequence_bases\tsequence_start\tsequence_end'
+      + '\tforward_or_single_read_coverage\tforward_or_single_read_bases\tforward_or_single_read_lowest_phred'
+      + '\treverse_read_coverage\treverse_read_bases\treverse_read_lowest_phred',
+    "one\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9\t\t\t\t\t\t",
+    "'=two\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9\t\t\t\t\t\t", '']);
 });

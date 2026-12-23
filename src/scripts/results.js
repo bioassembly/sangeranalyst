@@ -1,7 +1,7 @@
 import { baseCodes, extractCleanFasta } from './sequtils.js';
 
 const READ_ROW = /^(forward|reverse(?:_rc)?)(\s+\d+\s+)([ACGTNRYKMSWBDHV-]+)(\s+\d+\s*)$/i;
-const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const EMPTY_ALIGNMENT = { text: '', identity: '', gaps: '' };
 
 function spanBounds(span, length) {
@@ -87,6 +87,21 @@ export function assemblyTraceSite(model, key, position) {
   }
   return { position, forwardPosition, reversePosition, reverseComplemented: false,
     forwardBase: model.forward[column], reverseBase: model.reverse[column] };
+}
+
+/** Both reads at every column of an output: { base, position } with a gap as '-', or null beyond the ends of the read. */
+export function assemblyReadCalls(model, key) {
+  const bounds = model.views[key]?.bounds;
+  if (!bounds) return null;
+  const readers = tracePositionReaders(model.forward, model.reverse, model);
+  const calls = ['forward', 'reverse'].map((read, i) => {
+    const row = model[read], first = row.search(/[^-]/), end = row.replace(/-+$/, '').length;
+    return [read, [...row].map((base, column) => {
+      const position = readers[i](base); // Every column counts, also outside this output.
+      return column >= first && column < end ? { base, position } : null;
+    }).slice(bounds.start, bounds.end)];
+  });
+  return Object.fromEntries(calls);
 }
 
 export function assemblyOutputView(model, key) {

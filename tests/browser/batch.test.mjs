@@ -632,10 +632,13 @@ test('one reference checks all samples, including those analyzed later', () => w
   assert.deepEqual(summary.map(({ sample, reference_differences }) => [sample, reference_differences]).sort(),
     [['Half', '1'], ['Other', 'no match'], ['P1', '2'], ['P2', '1'], ['P3', summary.find(({ sample }) => sample === 'P3').reference_differences], ['P4', 'not compared']]);
   assert.equal(summary.find(({ sample }) => sample === 'Half').reference_unmatched_bases, '59');
-  assert.match(files['reference-differences.tsv'], /^P2 full-merge\tExpected insert\t[0-9a-f]{64}\tsame\tsubstitution\t25\t25\tC\tT\t25\t25$/m);
+  assert.match(files['reference-differences.tsv'], /^P2 full-merge\tExpected insert\t[0-9a-f]{64}\tsame\tsubstitution\t25\t25\tC\tT\t25\t25\tfull\tT\t50\tfull\tT\t50$/m);
 
   await openSample(page, 'P2');
   assert.equal(await page.locator('#referenceName').textContent(), 'Expected insert');
+  const view = await page.locator('#referenceDifferences button').first().elementHandle();
+  for (const cutoff of ['0.2', '0.1']) await page.locator('#mottCutoff').fill(cutoff);
+  assert.deepEqual([await view.isEnabled(), await view.evaluate(node => node.isConnected)], [true, true], 'the list is kept, so focus can return to it');
   await button(page, 'Use another reference').click();
   assert.equal(await page.locator('#batchTable').getByText('Reference: ').count(), 0);
   assert.equal(await button(page, 'Compare with a reference').isEnabled(), true);

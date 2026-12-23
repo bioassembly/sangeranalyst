@@ -16,6 +16,7 @@ import {
 import { createRunState, sampleSlug } from './runstate.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, outputFasta, outputName, outputReport } from './outputs.js';
 import { attachBatchPanel } from './batchPanel.js';
+import { readFastaWindow } from './evidence.js';
 import { attachReferencePanel } from './referencePanel.js';
 import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings, mixedSignalOf } from './results.js';
 
@@ -578,12 +579,6 @@ const analyzeBtn = document.getElementById('analyzeBtn');
 const loadDemoBtn = document.getElementById('loadDemoBtn');
 const resultsBox = document.getElementById('results');
 const loading = document.getElementById('loading');
-function readFastaWindow(result, id) {
-  const window = result.readWindows[id === 'readTrim' ? 'primerTrim' : READ_DIRECTIONS[id]];
-  if (!Array.isArray(window) || window.length !== 3 || !window.every(Number.isSafeInteger)) return null;
-  const [start, end, length] = window;
-  return start >= 0 && start < end && end <= length ? window : null;
-}
 const resultTabs = [...resultsBox.querySelectorAll('[role="tab"]')];
 const resultTraceViews = new Map();
 const primerBindingResults = document.getElementById('primerBindingResults');
@@ -756,7 +751,7 @@ function showReferenceComparison(id) {
     name: outputName(result, target, manualEdits.get(target)), sequence: extractCleanFasta(resultFasta(result, target)).seq,
   })).filter(({ sequence }, i, [primary]) => sequence && (i === 0 || sequence !== primary.sequence));
   const rejected = result.overlapPassed === false && !READ_DIRECTIONS[id];
-  referencePanel.show({ tab: id, sequences,
+  referencePanel.show({ tab: id, result, sequences,
     warning: rejected ? 'Overlap validation failed. This sequence is a candidate assembly.' : '' });
 }
 
@@ -1184,6 +1179,14 @@ function renderResults(result, edits = new Map()) {
 const shortRequestId = id => /^[0-9a-f]{32}$/.test(id) ? id.slice(0, 8) : '';
 let failedRequest = ''; // ID of the last single or paired analysis, if it failed
 
+// Base calls and scores of an uploaded file, or null if this browser cannot read them.
+async function readBaseCalls(file) {
+  try {
+    const { bases, qual } = parseABIF(await file.arrayBuffer());
+    return { bases, qual };
+  } catch { return null; }
+}
+
 // Send one request and check the response without changing the page, so batch runs can use it.
 async function requestAnalysis(request, signal) {
   const { files, primers, settings } = request;
@@ -1229,6 +1232,7 @@ async function requestAnalysis(request, signal) {
       overlapCheck: data.summary?.overlap_check,
       peakCandidates: data.summary?.secondary_peak_candidates,
       alignment: readAssemblyAlignment(data.summary, data.outputs),
+      baseCalls: { forward: await readBaseCalls(files.forward), reverse: files.reverse ? await readBaseCalls(files.reverse) : null },
     };
   } finally {
     clearTimeout(timeoutId);
@@ -1523,7 +1527,7 @@ batchPanel = attachBatchPanel({
   },
   // The inputs match the shown result again, so its exports are valid again.
   restoreResult() {
-    runState.complete(runState.begin(), runState.result);
+    runState.restore();
     resultsBox.dataset.stale = 'false';
     document.getElementById('staleResultNotice').hidden = true;
     setResultActions(true);

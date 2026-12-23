@@ -1329,6 +1329,9 @@ pre .amb{
 .reference-section .peak-table tbody th { white-space: normal; }
 .reference-section .peak-table tbody th strong { display: block; font-weight: 600; }
 .reference-section .peak-table tbody th span { color: var(--result-muted); font-size: 12px; }
+.reference-section .peak-table td > span { display: block; }
+.reference-section .peak-table i { font-style: normal; }
+.reference-section .peak-table mark { border-radius: 2px; padding: 0 2px; }
 .reference-section .peak-table .result-btn { min-height: 32px; padding: 5px 10px; }
 .reference-section details { margin-bottom: 14px; }
 .reference-section summary { margin-bottom: 8px; color: var(--result-ink); cursor: pointer; font-size: 13px; }
@@ -1338,8 +1341,9 @@ pre .amb{
   .reference-section { padding: 18px 12px; }
   .reference-section .alignment-output { padding: 12px; font-size: 12px; }
   .reference-section .peak-table { font-size: 12px; }
-  .reference-section .peak-table th, .reference-section .peak-table td { padding: 8px 6px; }
+  .reference-section .peak-table th, .reference-section .peak-table td { padding: 8px 4px; }
   .reference-section .peak-table td { white-space: normal; }
-  .reference-section .peak-table .result-btn { padding: 5px 7px; white-space: nowrap; }
+  .reference-section .peak-table i { display: none; }
+  .reference-section .peak-table .result-btn { padding: 5px 6px; white-space: nowrap; }
 }
 .result-tabs-hint a { color: var(--result-accent); }

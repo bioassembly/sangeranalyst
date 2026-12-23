@@ -17,6 +17,8 @@ export function createRunState() {
       fresh = true;
       return true;
     },
+    // The inputs match the kept result again.
+    restore() { generation++; fresh = result !== null; },
   };
 }
 

@@ -4,6 +4,7 @@ import { extractCleanFasta, isChromatogramName, withoutExtension, wrapFastaSeq }
 import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge, mixedSignals } from './results.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
 import { compareToReference } from './reference.js';
+import { readCalls } from './evidence.js';
 import { isConfirmed, matchPercent, referenceDifferencesTsv, unmatchedBases } from './referenceReport.js';
 
 export const MAX_SAMPLES = 96;
@@ -384,7 +385,7 @@ export function batchFiles(samples, {
       addRecord(combinedPath(id, validated), header(id), data);
     }
     const { id: comparedId, comparison, unmatched } = (reference && result && compare(sample)) || {};
-    if (comparison) comparisons.push({ name: header(comparedId), reference, comparison });
+    if (comparison) comparisons.push({ name: header(comparedId), reference, comparison, calls: readCalls(result, comparedId) });
 
     const [first, second] = sample.reads;
     const analysis = result?.analysis;

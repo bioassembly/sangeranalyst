@@ -11,6 +11,7 @@ Astro static site for SangerAnalyst — single page (`src/pages/index.astro`), v
 | `sequtils.js`, `runstate.js` | FASTA, primer, and file-name helpers; request generations |
 | `batch.js`, `batchPanel.js`, `zip.js` | Batch logic, its controls, and the ZIP writer |
 | `reference.js`, `referenceReport.js`, `referencePanel.js` | Reference comparison, its text and table output, and its controls |
+| `evidence.js` | Calls and scores of each read at a FASTA position |
 
 Only `app.js` and the two `*Panel.js` files touch the page. Keep the others free of DOM access so Node can test them. `traceviewer.js` draws on the canvases it receives.
 

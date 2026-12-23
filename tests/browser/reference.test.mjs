@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { api, download, origin, withPage } from './harness.mjs';
 import { reverseComplement } from '../../src/scripts/reference.js';
 import { extractCleanFasta } from '../../src/scripts/sequtils.js';
+import { parseABIF } from '../../src/scripts/traceviewer.js';
 
 // A stored API response for the bundled demo reads.
 const response = JSON.parse(await readFile(new URL('../fixtures/demo-analysis.json', import.meta.url)));
@@ -30,7 +31,9 @@ async function compare(page, text) {
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
 }
 const rows = page => page.locator('#referenceDifferences tbody tr').evaluateAll(items =>
-  items.map(row => [...row.querySelectorAll('strong, th span, td:not(:last-child)')].map(cell => cell.textContent)));
+  items.map(row => [...row.querySelectorAll('strong, th span, td:not(:nth-last-child(-n + 2))')].map(cell => cell.textContent)));
+const reads = page => page.locator('#referenceDifferences tbody td:nth-last-child(2)').evaluateAll(cells =>
+  cells.map(cell => [...cell.children].map(line => line.textContent)));
 const openTab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
 const text = async (page, button) => {
   const { name, path } = await download(page, button);
@@ -55,7 +58,14 @@ test('a pasted reference lists each difference, opens its trace, and exports the
   const view = page.locator('#referenceDifferences button').first();
   await view.click();
   const label = await page.locator('#traceReviewLabel').textContent();
-  assert.match(label, new RegExp(`High confidence: consensus base 101 \\(${strict[100]}\\)\nForward .ab1: base \\d+\nReverse .ab1: base \\d+`));
+  const [, ...bases] = label.match(new RegExp(`High confidence: consensus base 101 \\(${strict[100]}\\)\nForward .ab1: base (\\d+)\nReverse .ab1: base (\\d+)`));
+  // The scores in the table belong to the same .ab1 bases that the traces show.
+  const scores = await Promise.all(['fwd_control', 'rev_control'].map(async (name, i) =>
+    parseABIF(Uint8Array.from(await readFile(new URL(`../../public/demo/${name}.ab1`, import.meta.url))).buffer).qual[bases[i] - 1]));
+  const evidence = await reads(page);
+  assert.deepEqual(evidence[0], [`Forward: ${strict[100]}, Q${scores[0]}`, `Reverse: ${strict[100]}, Q${scores[1]}`]);
+  assert.match(evidence[1].join(), /^Forward: GGG, Q\d+,Reverse: GGG, Q\d+$/);
+  assert.match(evidence[2].join(), /^Forward: no base, Q\d+,Reverse: no base, Q\d+$/);
   await page.getByRole('button', { name: 'Back to result ↓' }).click();
   assert.equal(await view.evaluate(button => button === document.activeElement), true);
 
@@ -67,6 +77,8 @@ test('a pasted reference lists each difference, opens its trace, and exports the
     sequence: 'SangerAnalyst-fwd_control-high-confidence-consensus', reference: "'=SUM(1) <img src=x onerror=alert(1)>", reference_sha256: hash,
     strand: 'same', type: 'substitution', reference_start: '301', reference_end: '301', reference_bases: other(strict[100]), sequence_bases: strict[100],
     sequence_start: '101', sequence_end: '101',
+    forward_or_single_read_coverage: 'full', forward_or_single_read_bases: strict[100], forward_or_single_read_lowest_phred: String(scores[0]),
+    reverse_read_coverage: 'full', reverse_read_bases: strict[100], reverse_read_lowest_phred: String(scores[1]),
   });
   assert.deepEqual(rest.map(row => row[4]), ['insertion', 'deletion']);
   const report = await text(page, page.getByRole('button', { name: 'Download comparison (.txt)' }));
@@ -94,6 +106,7 @@ test('the comparison follows tabs, both read FASTAs, manual edits, and new analy
   await openTab(page, 'Reverse read');
   assert.match(await page.locator('#referenceSpan').textContent(), /on the opposite strand\. Changes are written in the direction of the reference\./);
   assert.equal((await rows(page)).some(row => row[1] === 'Mixed base'), false);
+  assert.match((await reads(page))[0].join(), /^no base, Q\d+$/);
   await page.getByLabel('Compared FASTA').selectOption('With ambiguity codes');
   const mixed = (await rows(page)).find(row => row[1] === 'Mixed base');
   assert.match(mixed[0], /^[ACGT] → [RY] \([AC] or [GT]\)$/);
@@ -109,6 +122,7 @@ test('the comparison follows tabs, both read FASTAs, manual edits, and new analy
   await page.locator('#editBaseValue').selectOption(other(strict[149]));
   await page.locator('#applyBaseEdit').click();
   assert.deepEqual((await rows(page))[1], [`${strict[149]} → ${other(strict[149])}`, 'Substitution', '350', '150']);
+  assert.equal(await page.locator('#referenceDifferences tbody tr').nth(1).locator('mark').count(), 2, 'both reads differ from the edited base');
   const saved = await text(page, page.getByRole('button', { name: 'Download differences (.tsv)' }));
   assert.match(saved.name, /high-confidence-consensus-edited-vs-Pasted_reference\.tsv$/);
 

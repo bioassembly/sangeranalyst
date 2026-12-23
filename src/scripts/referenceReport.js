@@ -1,5 +1,7 @@
 // Text, table, and file output for a reference comparison. Kept DOM-free, like results.js.
 import { columnType } from './reference.js';
+import { differenceEvidence } from './evidence.js';
+import { escapeHtml } from './results.js';
 import { tsvTable } from './outputs.js';
 import { baseCodes } from './sequtils.js';
 
@@ -27,6 +29,16 @@ export function describeDifference({ type, reference, observed, referenceStart, 
     referencePlace: reference ? range(referenceStart, referenceEnd) : `after ${formatNumber(referenceStart)}`,
     sequencePlace: observed ? range(sequenceStart, sequenceEnd) : `after ${formatNumber(sequenceStart)}`,
   };
+}
+
+// [read, evidence] for each read, or nothing if the calls of the reads are unknown.
+const evidenceOf = (difference, { calls, comparison }) => calls ? Object.entries(differenceEvidence(difference, calls, comparison)) : [];
+
+/** What one read shows, such as "T, Q58", or "no base, Q40" where it skips the difference. */
+export function describeEvidence(evidence) {
+  if (!evidence) return 'not covered';
+  const { bases, phred, partly } = evidence;
+  return [bases ? shorten(bases) : partly ? '' : 'no base', phred === null ? '' : `Q${phred}`, partly ? 'partly covered' : ''].filter(Boolean).join(', ');
 }
 
 /** Counts such as "2 substitutions, 1 deletion" for the given kinds, or an empty string. */
@@ -120,17 +132,24 @@ export function renderReferenceAlignmentHtml(comparison, reference) {
   ].join('\n')).join('\n\n');
 }
 
-/** Table rows with a button per difference. All values come from the comparison itself. */
-export function renderDifferenceRows(differences) {
+// Small screens hide the parts in <i>. A read tab needs no name.
+const READ_NAMES = { forward: 'F<i>orward</i>: ', reverse: 'R<i>everse</i>: ' };
+
+/** Table rows with a button per difference. Marks reads that differ from the FASTA. */
+export function renderDifferenceRows(differences, item = {}) {
   return differences.map(difference => {
     const { change, kind, referencePlace, sequencePlace } = describeDifference(difference);
-    return `<tr><th scope="row"><strong>${change}</strong><span>${kind}</span></th><td>${referencePlace}</td><td>${sequencePlace}</td>`
-      + `<td><button type="button" class="result-btn" data-sequence-position="${difference.sequenceStart}" aria-label="View ${change}, reference ${referencePlace}, in the chromatograms">View ↑</button></td></tr>`;
+    const reads = evidenceOf(difference, item).map(([read, evidence], i, { length }) => {
+      const text = escapeHtml(describeEvidence(evidence)), marked = isConfirmed(difference) && evidence?.differs;
+      return `<span>${length > 1 ? READ_NAMES[read] : ''}${marked ? `<mark class="aln-mismatch">${text}</mark>` : text}</span>`;
+    }).join('');
+    return `<tr><th scope="row"><strong>${change}</strong><span>${kind}</span></th><td>${referencePlace}</td><td>${sequencePlace}</td>${reads && `<td>${reads}</td>`}`
+      + `<td><button type="button" class="result-btn" data-sequence-position="${difference.sequenceStart}" aria-label="View ${change}, reference ${referencePlace}, in the chromatograms">View<i> ↑</i></button></td></tr>`;
   }).join('');
 }
 
 /** Comparison with its differences and alignment as plain text. */
-export function referenceReportText({ comparison, reference, name, sequence, warning }) {
+export function referenceReportText({ comparison, reference, name, sequence, warning, calls }) {
   const { differences, identity } = comparison;
   const other = countDifferences(differences, ['mixed', 'uncalled']);
   return [
@@ -146,21 +165,31 @@ export function referenceReportText({ comparison, reference, name, sequence, war
     'Positions start at 1. Insertions and deletions in repeats are placed as far as possible towards the end of the reference (HGVS 3′ rule).', '',
     ...differences.map(difference => {
       const { change, kind, referencePlace, sequencePlace } = describeDifference(difference);
-      return `${kind}: ${change}, reference ${referencePlace}, FASTA ${sequencePlace}`;
+      return [`${kind}: ${change}, reference ${referencePlace}, FASTA ${sequencePlace}`,
+        ...evidenceOf(difference, { calls, comparison }).map(([read, evidence], i, { length }) =>
+          `${length > 1 ? `${read} ` : ''}read: ${describeEvidence(evidence)}`)].join('; ');
     }),
+    ...(calls && differences.length ? ['', 'Q is the lowest Phred score of these bases in the read. Without a base, it belongs to the bases beside it.'] : []),
     ...(differences.length ? [''] : []),
     ...alignmentBlocks(comparison, reference).flatMap(block =>
       [alignmentLine('reference', block.reference), MARKER_INDENT + block.markers, alignmentLine('sequence', block.sequence), '']),
   ].join('\n');
 }
 
-/** Differences of one or more comparisons as one table. */
+/** Differences of one or more comparisons as one table. The cells of a read stay empty if its calls are unknown. */
 export function referenceDifferencesTsv(entries) {
   const header = ['sequence', 'reference', 'reference_sha256', 'strand', 'type', 'reference_start', 'reference_end',
-    'reference_bases', 'sequence_bases', 'sequence_start', 'sequence_end'];
-  const rows = entries.flatMap(({ name, reference, comparison }) => comparison.differences.map(difference => [
-    name, reference.name, reference.hash, comparison.reversed ? 'opposite' : 'same', difference.type, difference.referenceStart, difference.referenceEnd,
-    difference.reference, difference.observed, difference.sequenceStart, difference.sequenceEnd,
-  ]));
+    'reference_bases', 'sequence_bases', 'sequence_start', 'sequence_end',
+    'forward_or_single_read_coverage', 'forward_or_single_read_bases', 'forward_or_single_read_lowest_phred',
+    'reverse_read_coverage', 'reverse_read_bases', 'reverse_read_lowest_phred'];
+  const rows = entries.flatMap(({ name, reference, comparison, calls }) => comparison.differences.map(difference => {
+    const { forward, reverse } = Object.fromEntries(evidenceOf(difference, { calls, comparison }));
+    return [
+      name, reference.name, reference.hash, comparison.reversed ? 'opposite' : 'same', difference.type, difference.referenceStart, difference.referenceEnd,
+      difference.reference, difference.observed, difference.sequenceStart, difference.sequenceEnd,
+      ...[forward, reverse].flatMap(evidence => !evidence ? [evidence === null ? 'none' : '', '', '']
+        : [evidence.partly ? 'part' : 'full', evidence.bases || (evidence.partly ? '' : 'no base'), evidence.phred]),
+    ];
+  }));
   return tsvTable([header, ...rows]);
 }

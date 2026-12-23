@@ -425,8 +425,8 @@ test('the summary compares every finished sample with one reference and reports 
   assert.deepEqual(['forward_or_single_kept_bases', 'forward_or_single_mean_phred', 'reverse_kept_bases', 'reverse_mean_phred',
     'overlap_compared_bases', 'overlap_identity_percent'].map(name => column(name)[0]), ['700', '48.2', '650', '40', '300', '99.6']);
   assert.deepEqual(contents.get('reference-differences.tsv').split('\n').slice(1), [
-    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t7\t7\tG\tC\t1\t1',
-    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t27\t27\tT\tC\t21\t21', '',
+    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t7\t7\tG\tC\t1\t1\t\t\t\t\t\t',
+    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t27\t27\tT\tC\t21\t21\t\t\t\t\t\t', '',
   ]);
   assert.deepEqual(JSON.parse(contents.get('manifest.json')).reference, { name: 'Insert 1', bases: 57, circular: false, sha256: 'abc' });
   assert.equal(byPath(batchFiles(samples)).has('reference-differences.tsv'), false);

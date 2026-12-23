@@ -17,6 +17,18 @@ test('changed inputs invalidate exports and obsolete responses cannot replace a 
   assert.equal(state.isFresh(), true);
 });
 
+test('inputs that change back make the same result valid again', () => {
+  const state = createRunState();
+  state.restore();
+  assert.equal(state.isFresh(), false, 'there is no result yet');
+  state.complete(state.begin(), { outputs: {} });
+  const { result } = state;
+  state.invalidate();
+  const running = state.begin();
+  state.restore();
+  assert.deepEqual([state.isFresh(), state.result === result, state.isCurrent(running)], [true, true, false]);
+});
+
 test('analysis export records hashes and explicit missing backend provenance', async () => {
   const state = createRunState();
   state.complete(state.begin(), {

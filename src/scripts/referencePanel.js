@@ -1,5 +1,6 @@
 // "Compare with a reference" below the result tabs. The reference stays in this
 // page, survives new analyses, and never changes the result it is compared with.
+import { readCalls } from './evidence.js';
 import { compareToReference, parseReference } from './reference.js';
 import {
   comparisonNotes, countDifferences, describeSpan, formatIdentity, formatNumber, isConfirmed,
@@ -17,10 +18,12 @@ function paragraph(text, className) {
   return element;
 }
 
-function differenceTable(differences, caption) {
+function differenceTable(differences, caption, item) {
+  const reads = Object.keys(item.calls ?? {}).length;
+  const columns = ['Change', 'Reference', 'FASTA', ...(reads ? [reads > 1 ? 'Reads' : 'Read'] : []), 'Trace'];
   return `<div class="peak-table-wrap" role="region" tabindex="0" aria-label="${caption}"><table class="peak-table"><caption>${caption}</caption>
-    <thead><tr><th scope="col">Change</th><th scope="col">Reference</th><th scope="col">FASTA</th><th scope="col">Trace</th></tr></thead>
-    <tbody>${renderDifferenceRows(differences)}</tbody></table></div>`;
+    <thead><tr>${columns.map(name => `<th scope="col">${name}</th>`).join('')}</tr></thead>
+    <tbody>${renderDifferenceRows(differences, item)}</tbody></table></div>`;
 }
 
 function statistic(label, value, detail) {
@@ -31,7 +34,7 @@ function statistic(label, value, detail) {
  * inspect(tab, position, base, button) opens a FASTA base in the chromatograms,
  * download(text, filename) saves a file, and onChange(reference) follows the chosen
  * reference. show() receives the sequences of the selected tab as
- * { tab, warning, sequences: [{ target, label, name, sequence }] }.
+ * { tab, result, warning, sequences: [{ target, label, name, sequence }] }.
  */
 export function attachReferencePanel({ inspect, download, onChange }) {
   const section = byId('referenceSection'), form = byId('referenceForm'), textInput = byId('referenceText'), fileInput = byId('referenceFile');
@@ -58,7 +61,7 @@ export function attachReferencePanel({ inspect, download, onChange }) {
   function compare() {
     const chosen = selection.sequences.find(({ target }) => target === choice.value) ?? selection.sequences[0];
     // Keep the rendered buttons when nothing changed, so focus can return to them.
-    if (shown && chosen && shown.reference === reference && shown.warning === selection.warning
+    if (shown && chosen && shown.reference === reference && shown.result === selection.result && shown.warning === selection.warning
       && ['target', 'name', 'sequence'].every(key => shown[key] === chosen[key])) return;
     shown = null;
     resultBox.hidden = true;
@@ -70,11 +73,13 @@ export function attachReferencePanel({ inspect, download, onChange }) {
         : 'This tab has no sequence to compare.', 'small'));
       return;
     }
-    shown = { ...chosen, reference, comparison, warning: selection.warning };
+    const { result, warning } = selection;
+    shown = { ...chosen, reference, comparison, result, warning, calls: readCalls(result, chosen.target) };
     render(shown);
   }
 
-  function render({ comparison, sequence, warning }) {
+  function render(item) {
+    const { comparison, sequence, warning, calls } = item;
     const { differences, identity } = comparison;
     const confirmed = differences.filter(isConfirmed), mixed = countDifferences(differences, ['mixed']);
     const listed = differences.filter(({ type }) => type !== 'uncalled'), uncalled = differences.filter(({ type }) => type === 'uncalled');
@@ -84,11 +89,12 @@ export function attachReferencePanel({ inspect, download, onChange }) {
     byId('referenceSpan').textContent = describeSpan(comparison, reference);
     byId('referenceNotes').replaceChildren(...(warning ? [paragraph(warning, 'server-warn')] : []),
       ...comparisonNotes(comparison, reference, sequence.length).map(note => paragraph(note, 'small')));
-    byId('referenceDifferences').innerHTML = listed.length ? differenceTable(listed, 'Differences from the reference') : '';
+    byId('referenceDifferences').innerHTML = listed.length ? differenceTable(listed, 'Differences from the reference', item) : '';
+    byId('referenceEvidence').hidden = !calls || !differences.length;
     const details = byId('referenceUncalled');
     details.hidden = !uncalled.length;
     details.querySelector('summary').textContent = countDifferences(uncalled, ['uncalled']);
-    details.querySelector('div').innerHTML = uncalled.length ? differenceTable(uncalled, 'Uncalled bases') : '';
+    details.querySelector('div').innerHTML = uncalled.length ? differenceTable(uncalled, 'Uncalled bases', item) : '';
     byId('referenceAlignment').innerHTML = renderReferenceAlignmentHtml(comparison, reference);
     tableButton.hidden = !differences.length;
     resultBox.hidden = false;
