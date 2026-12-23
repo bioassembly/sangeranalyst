@@ -133,7 +133,7 @@ Earlier design proposals are recorded in the [results interface plan](docs/UI_IM
    | `isolate7_27F.ab1` | `isolate7_1492R.ab1` | isolate7 |
    | `clone03_F.ab1` | none | clone03_F (single read) |
 
-   **Check both files** marks a pair that matched only part of the name. Use **⇄**, **Split**, and **Pair** to correct the list.
+   **Check both files** marks a pair that matched only part of the name. Use **⇅**, **Split**, and **Pair** to correct the list.
 3. Add primers or change settings if needed. They apply to every sample.
 4. Click **Analyze samples**. Samples run one at a time. You can stop, continue later, and retry failed samples without repeating the finished ones.
 5. Click **Open** to review a sample. Each sample keeps its own manual trimming and consensus edits.

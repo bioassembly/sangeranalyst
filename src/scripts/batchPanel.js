@@ -83,7 +83,7 @@ export function attachBatchPanel({
   // ---- Table ----
   const BUTTONS = {
     open: { text: 'Open', title: 'Show the chromatograms and results', label: name => `Open ${name}` },
-    swap: { text: '⇄', title: 'Swap forward and reverse', label: name => `Swap the forward and reverse reads of ${name}` },
+    swap: { text: '⇅', title: 'Swap forward and reverse', label: name => `Swap the forward and reverse reads of ${name}` },
     split: { text: 'Split', title: 'Make two separate samples', label: name => `Split ${name} into two samples` },
     pair: { text: 'Pair', title: 'Pair with another read', label: name => `Pair ${name} with another read` },
     join: { text: 'Pair', title: 'Pair with the chosen read', label: name => `Pair ${name} with the chosen read` },
@@ -105,12 +105,13 @@ export function attachBatchPanel({
       for (const other of singles) select.add(new Option(other.reads[0].name, other.id));
       actions.append(select, button('join'), button('cancel'));
     } else {
-      actions.append(button('open'), ...(paired ? [button('swap'), button('split')] : singles.length ? [button('pair')] : []), button('remove'));
+      actions.append(button('open'), ...(paired ? [button('split')] : singles.length ? [button('pair')] : []), button('remove'));
     }
 
     const files = reads.map((file, index) => make('div', { className: 'batch-file' },
       make('span', { className: 'batch-direction', textContent: paired ? ['F', 'R'][index] : 'Read', title: paired ? ['Forward read', 'Reverse read'][index] : 'Runs as a single read' }),
       make('span', { textContent: file.name })));
+    const readList = make('div', { className: 'batch-files' }, make('div', {}, ...files), ...(paired ? [button('swap')] : []));
     const cell = (tag, column, ...children) => {
       const node = make(tag, { className: `batch-${column}` }, ...children);
       node.setAttribute('role', tag === 'th' ? 'rowheader' : 'cell');
@@ -118,7 +119,7 @@ export function attachBatchPanel({
     };
     const row = make('tr', { data: { sample: id } },
       cell('th', 'name', make('input', { type: 'text', value: name, maxLength: 80, autocomplete: 'off', spellcheck: false, label: 'Sample name', data: { action: 'rename' } })),
-      cell('td', 'reads', ...files, make('div', { className: 'batch-notes' })),
+      cell('td', 'reads', readList, make('div', { className: 'batch-notes' })),
       cell('td', 'result'),
       cell('td', 'controls', actions));
     row.querySelector('th').scope = 'row';

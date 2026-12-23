@@ -1270,12 +1270,14 @@ pre .amb{
 .batch-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .batch-table thead th { position: sticky; top: 0; z-index: 1; padding: 8px 10px; background: #f1f5f9; color: #26374a; font-weight: 500; }
 .batch-table thead th:nth-child(1) { width: 19%; }
-.batch-table thead th:nth-child(2) { width: 25%; }
-.batch-table thead th:nth-child(4) { width: 26%; }
+.batch-table thead th:nth-child(2) { width: 215px; }
+.batch-table thead th:nth-child(4) { width: 158px; }
 .batch-table tbody tr { scroll-margin: 40px 0; }
 .batch-table tbody :is(th, td) { padding: 10px; border-top: 1px solid #dce3ec; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
 .batch-table tr[aria-current] > * { background: #edf4ff; }
 .batch-name input[type="text"] { padding: 6px 8px; border-radius: 6px; border-color: #cbd6e3; background: #fff; font-size: 13px; }
+.batch-files { display: flex; align-items: center; gap: 8px; }
+.batch-files > div { flex: 1; min-width: 0; }
 .batch-file { display: flex; gap: 8px; }
 .batch-direction { flex: none; min-width: 10px; color: #58697b; font-weight: 600; }
 .batch-notes { color: #92400e; font-size: 12px; }
@@ -1285,11 +1287,12 @@ pre .amb{
 .batch-state[data-tone="review"] { color: #92400e; }
 .batch-state[data-tone="failed"] { color: #b91c1c; }
 .batch-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.batch-actions .result-btn, .batch-head-actions .result-btn { min-height: 32px; border-color: #cbd6e3; background: #fff; color: #26374a; font-family: inherit; }
+:is(.batch-files, .batch-actions, .batch-head-actions) .result-btn { min-height: 32px; border-color: #cbd6e3; background: #fff; color: #26374a; font-family: inherit; }
 .batch-head-actions .result-btn-primary { background: #edf4ff; border-color: #bfd2ed; color: #075bbd; }
-.batch-actions .result-btn:hover, .batch-head-actions .result-btn:hover { background: #f1f5f9; }
-.batch-actions .result-btn:disabled, .batch-head-actions .result-btn:disabled { opacity: .5; cursor: not-allowed; }
+:is(.batch-files, .batch-actions, .batch-head-actions) .result-btn:hover { background: #f1f5f9; }
+:is(.batch-files, .batch-actions, .batch-head-actions) .result-btn:disabled { opacity: .5; cursor: not-allowed; }
 .batch-actions .result-btn { padding: 4px 8px; }
+.batch-files .result-btn { flex: none; min-height: 39px; padding: 4px 6px; }
 .batch-actions select { flex: 1 1 100%; min-width: 0; min-height: 32px; padding: 4px 6px; border: 1px solid #cbd6e3; border-radius: 6px; background: #fff; color: #26374a; font: inherit; }
 .batch-sample-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: var(--space-lg); padding: 10px 12px; border: 1px solid #bfd2ed; border-radius: 6px; background: #edf4ff; scroll-margin-top: 12px; }
 .batch-sample-bar:focus { outline: 2px solid #075bbd; outline-offset: 2px; }
@@ -1311,7 +1314,7 @@ pre .amb{
   .batch-table tbody tr:first-child { border-top: 0; }
   .batch-table tbody tr[aria-current] { background: #edf4ff; }
   .batch-table tbody :is(th, td) { padding: 0; border: 0; }
-  .batch-actions .result-btn { min-height: 40px; min-width: 44px; justify-content: center; }
+  :is(.batch-files, .batch-actions) .result-btn { min-height: 40px; min-width: 44px; justify-content: center; }
   .batch-actions select, .batch-name input[type="text"] { min-height: 40px; }
   .batch-sample-actions { width: 100%; }
   .batch-sample-actions .trace-btn { flex: 1 1 auto; min-height: 40px; }
