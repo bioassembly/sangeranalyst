@@ -35,7 +35,7 @@ https://bioassembly.github.io/sangeranalyst
 - **Quality-weighted consensus.** Mott trimming, automatic read orientation, an overlap check, and mixed-base calls supported by both the reads and secondary-peak evidence.
 - **Mixed bases confirmed by both reads.** When both reads show the same secondary peak, **With ambiguity codes** appears below the consensus as a second FASTA. Click a coded base to see both traces.
 - **Warnings about mixed reads.** After a heterozygous insertion or deletion, or with two templates in one tube, double peaks continue base after base. A warning names the affected bases and opens the chromatogram where they start. It gives the size of the insertion or deletion when the peaks fit one.
-- **Smart upload & primer handling** — drag & drop `.ab1` auto-pairing (`_F`/`_R`, `27F`/`1492R`, etc.), 1-click `⇄` F/R swap, plus FASTA (`.fasta`/`.fa`/`.fna`/`.txt`) or pasted primer sequences (IUPAC accepted, min 10 bases).
+- **Smart upload & primer handling** — drag & drop `.ab1` auto-pairing (`_F`/`_R`, `27F`/`1492R`, etc.), 1-click `⇅` F/R swap, plus FASTA (`.fasta`/`.fa`/`.fna`/`.txt`) or pasted primer sequences (IUPAC accepted, min 10 bases).
 - **Clean FASTA & Full Report exports** — High-Confidence Consensus, Full Merge, and conditional Primer-Trimmed Consensus each provide **Copy FASTA** / **Download `.fasta`** (strict FASTA for BLAST/SnapGene/Biopython) alongside **Copy Report** / **Download Report (`.txt`)**; IUPAC ambiguity bases are highlighted strictly on sequence lines.
 - **Demo dataset** — **Try demo data** button loads the bundled control files instantly.
 - **Remembered settings.** The browser saves the Mott cutoff, minimum Phred score, and secondary-peak threshold. **Reset to defaults** restores all three.
