@@ -293,7 +293,7 @@ test('result facts describe the exported sequence, including manual edits', () =
   const pair = analyzed('S1', { strict: 'ACNTACGT', full: 'ACNTACGTNN', primerTrim: 'CNTA', warnings: ['Check.'] });
   assert.equal(sampleStatus(pair), 'assembled');
   assert.deepEqual(sampleFacts(pair), {
-    status: 'assembled', warnings: ['Check.'], edits: 0, strict: { bases: 8, uncalled: 1 }, full: { bases: 10, uncalled: 3 },
+    status: 'assembled', warnings: ['Check.'], edits: 0, mixedSignals: [], strict: { bases: 8, uncalled: 1 }, full: { bases: 10, uncalled: 3 },
     primerTrimmed: { bases: 4, uncalled: 1 }, conflicts: 1, mixed: null,
   });
   // Newer servers send the alignment with its conflicts, and compare the mixed bases of both reads.
@@ -404,7 +404,9 @@ test('the summary compares every finished sample with one reference and reports 
   samples[1].edits.set('full', new Map([[1, 'C']]));
   const [{ result }] = samples;
   result.outputs.consensus_strict_iupac = fasta('Consensus_Strict_IUPAC', insert.replace('CATGC', 'CAYGC'));
-  result.reads = { forward: { kept: 700, mean_phred: 48.2 }, reverse: { kept: 650, mean_phred: 40 } };
+  const mixed = (first_base, last_base, indel_size = null) => ({ first_base, last_base, double_peaks: 0.7, indel_size });
+  result.reads = { forward: { kept: 700, mean_phred: 48.2, mixed_signal: mixed(203, 445, 14) }, reverse: { kept: 650, mean_phred: 40, mixed_signal: mixed(80, 300) } };
+  samples[2].result.reads = { forward: { kept: 43, mean_phred: 50, mixed_signal: mixed(1, 41) } };
   result.overlapCheck = { status: 'passed', informative: 300, matches: 299, p_value: 0 };
   const reference = { ...parseReference(`>Insert 1\nACCTGA${insert}GGATCC`), hash: 'abc' };
   // Manual edits count, as in the exported FASTA. Bases that match nothing are counted on their own.
@@ -419,6 +421,7 @@ test('the summary compares every finished sample with one reference and reports 
   assert.deepEqual(column('reference_differences'), ['0', '2', 'no match', 'not compared', '', '0']);
   assert.deepEqual(column('reference_unmatched_bases'), ['0', '0', '', '', '', '29']);
   assert.deepEqual(column('mixed_bases_in_both_reads').slice(0, 3), ['1', '', '']); // The second result comes from an older server.
+  assert.deepEqual(column('mixed_signal_bases'), ['forward 203 to 445 (14-base indel); reverse 80 to 300', '', '1 to 41', '', '', '']);
   assert.deepEqual(['forward_or_single_kept_bases', 'forward_or_single_mean_phred', 'reverse_kept_bases', 'reverse_mean_phred',
     'overlap_compared_bases', 'overlap_identity_percent'].map(name => column(name)[0]), ['700', '48.2', '650', '40', '300', '99.6']);
   assert.deepEqual(contents.get('reference-differences.tsv').split('\n').slice(1), [

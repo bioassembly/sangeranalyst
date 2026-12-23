@@ -1043,6 +1043,7 @@ pre .amb{
   font-weight:600;
   white-space:pre-line;
 }
+.server-warn .trace-btn { display: block; margin-top: 8px; }
 
 .result-block details { margin-top: 12px; }
 .result-block details summary { cursor: pointer; font-size: 14px; }

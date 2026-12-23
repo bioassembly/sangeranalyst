@@ -1,7 +1,7 @@
 // Batch logic: read pairing, the request queue, result facts, and ZIP contents.
 // Kept DOM-free so Node's built-in test runner can verify it.
 import { extractCleanFasta, isChromatogramName, withoutExtension, wrapFastaSeq } from './sequtils.js';
-import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge } from './results.js';
+import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge, mixedSignals } from './results.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
 import { compareToReference } from './reference.js';
 import { isConfirmed, matchPercent, referenceDifferencesTsv, unmatchedBases } from './referenceReport.js';
@@ -294,7 +294,7 @@ export function sampleFacts(sample) {
   const status = sampleStatus(sample);
   if (!result) return { status };
   const size = id => measure(outputFasta(result, id, edits.get(id)));
-  const facts = { status, warnings: result.warnings, edits: editCount(edits) };
+  const facts = { status, warnings: result.warnings, edits: editCount(edits), mixedSignals: mixedSignals(result.reads) };
   if (status === 'single read') return { ...facts, read: size('readF'), primerTrimmed: size('readTrim') };
   const primerTrimmed = primerTrimRepeatsFullMerge(result.outputs) ? null : size('primerTrim');
   if (status !== 'assembled') return { ...facts, candidate: size('full') };
@@ -321,7 +321,7 @@ export function compareSample(sample, reference) {
 const SUMMARY_COLUMNS = [
   'sample', 'fasta_id', 'status', 'forward_or_single_file', 'reverse_file',
   'forward_or_single_kept_bases', 'forward_or_single_mean_phred', 'reverse_kept_bases', 'reverse_mean_phred',
-  'overlap_compared_bases', 'overlap_identity_percent',
+  'mixed_signal_bases', 'overlap_compared_bases', 'overlap_identity_percent',
   'high_confidence_bases', 'high_confidence_n', 'conflicts', 'mixed_bases_in_both_reads', 'full_merge_bases', 'full_merge_n',
   'primer_trimmed_bases', 'primer_trimmed_n', 'single_read_bases', 'single_read_n', 'unvalidated_merge_bases',
   'reference_compared_bases', 'reference_identity_percent', 'reference_differences', 'reference_unmatched_bases',
@@ -393,6 +393,8 @@ export function batchFiles(samples, {
     const overlap = result?.overlapCheck;
     rows.push([
       sample.name, name, status, first.name, second?.name, ...quality('forward'), ...quality('reverse'),
+      facts.mixedSignals?.map(({ direction, first: from, last: to, indelSize }) =>
+        `${second ? `${direction} ` : ''}${from} to ${to}${indelSize ? ` (${indelSize}-base indel)` : ''}`).join('; '),
       overlap?.informative, overlap?.informative ? matchPercent(overlap.matches, overlap.informative) : '',
       ...size('strict'), facts.conflicts, facts.mixed, ...size('full'),
       ...size('primerTrimmed'), ...size('read'), facts.candidate?.bases,

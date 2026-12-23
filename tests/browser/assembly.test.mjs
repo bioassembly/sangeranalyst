@@ -697,6 +697,35 @@ test('a mixed base confirmed by both reads has its own FASTA and opens both trac
   assert.equal(await page.locator('#fullMixed').isVisible(), false);
 }));
 
+test('a warning about continuing double peaks opens the base where they start', () => withPage(async page => {
+  const mixed = (first_base, last_base) => ({ mixed_signal: { first_base, last_base, double_peaks: 0.7, indel_size: null } });
+  const warning = (range, read) => `WARNING: Double peaks continue through .ab1 bases ${range} of the ${read} read (70% of them).`;
+  await assemble(page, {
+    ...fixture, warnings: [...fixture.warnings, warning('120–300', 'forward'), warning('90–250', 'reverse')],
+    summary: { ...fixture.summary, reads: { forward: mixed(120, 300), reverse: mixed(90, 250) } },
+  });
+  const boxes = page.locator('#server-warn > .server-warn');
+  assert.deepEqual(await boxes.evaluateAll(list => list.map(box => box.querySelectorAll('button').length)), [0, 1, 1]);
+  await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
+  const label = page.locator('#traceReviewLabel');
+  await page.getByRole('button', { name: 'Show base 120 in the chromatogram' }).click();
+  assert.equal(await label.textContent(), 'Forward read: double peaks continue from .ab1 base 120 to 300\nA blue outline marks the first of these bases.');
+  assert.match(await page.locator('#traceCanvasF').getAttribute('aria-label'), /selected original read base 120$/);
+
+  const button = page.getByRole('button', { name: 'Show base 90 in the chromatogram' });
+  await button.click();
+  assert.match(await label.textContent(), /^Reverse read: double peaks continue from .ab1 base 90 to 250\n/);
+  assert.match(await page.locator('#traceCanvasR').getAttribute('aria-label'), /selected original read base 90$/);
+  assert.equal(await page.locator('#traceReview').evaluate(node => node === document.activeElement), true);
+  await page.getByRole('button', { name: 'Back to result' }).click();
+  assert.equal(await button.evaluate(node => node === document.activeElement), true);
+  assert.equal(await page.getByRole('tab', { name: 'Full merge', exact: true }).getAttribute('aria-selected'), 'true');
+
+  // Changed inputs disable the link like every other trace link.
+  await page.locator('#qPhred').fill('25');
+  assert.deepEqual([await button.isDisabled(), await page.locator('#traceReview').isVisible()], [true, false]);
+}));
+
 async function recordTraceRulers(page) {
   await page.addInitScript(() => {
     window.traceRulers = {};

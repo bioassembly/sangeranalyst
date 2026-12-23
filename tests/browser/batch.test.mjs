@@ -59,7 +59,7 @@ function postedFields(request) {
 }
 
 // Answer from the uploaded bases, never from the file name.
-function analysis({ fileF, fileR, primerF, ...fields }, { rejected = false, untrimmed = false } = {}) {
+function analysis({ fileF, fileR, primerF, ...fields }, { rejected = false, untrimmed = false, mixed } = {}) {
   const length = fileF.bases.length;
   const [first, last] = fields.trimF ? fields.trimF.split(':').map(Number) : [1, length];
   const full = fileF.bases.slice(first - 1, last);
@@ -76,6 +76,10 @@ function analysis({ fileF, fileR, primerF, ...fields }, { rejected = false, untr
       software: { revision: 'fixture' }, outputs: {}, primer_outcomes: {},
     },
   };
+  if (mixed) {
+    const facts = part => ({ mixed_signal: part ?? null });
+    response.summary.reads = { forward: facts(mixed.forward), ...(fileR && { reverse: facts(mixed.reverse) }) };
+  }
   if (!fileR) return response;
   const strict = rejected ? '' : full.slice(2, -2);
   Object.assign(response.outputs, {
@@ -571,6 +575,21 @@ test('the sample list fits a phone and keeps its table meaning', () => withPage(
     assert.ok(box.height >= 40 && box.width >= 44 && box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box));
   }
 }, { width: 390, height: 844 }));
+
+test('the list and the summary point out reads with continuing double peaks', () => withPage(async page => {
+  const part = { first_base: 12, last_base: 58, double_peaks: 0.8, indel_size: 3 };
+  await mockApi(page, name => ({ mixed: { P1_27F: { reverse: part }, 'Alone_F': { forward: part } }[name.slice(0, -4)] ?? {} }));
+  await startBatch(page, [...pair(1), ...pair(2), upload('Alone_F.ab1', bases(3))]);
+  await analyzeAll(page);
+  assert.match(await row(page, 'P1').locator('.batch-result').textContent(), /^Assembled.*Double peaks continue from base 12 of the reverse read$/);
+  assert.match(await row(page, 'Alone_F').locator('.batch-result').textContent(), /^Single read.*Double peaks continue from base 12$/);
+  assert.doesNotMatch(await row(page, 'P2').locator('.batch-result').textContent(), /Double peaks/);
+  assert.deepEqual(await page.locator('#batchTable .batch-state').evaluateAll(list => list.map(state => state.dataset.tone)), ['review', 'review', 'done']);
+  const { summary } = await downloadZip(page);
+  assert.deepEqual(summary.map(sample => [sample.sample, sample.mixed_signal_bases]), [
+    ['Alone_F', '12 to 58 (3-base indel)'], ['P1', 'reverse 12 to 58 (3-base indel)'], ['P2', ''],
+  ]);
+}));
 
 test('one reference checks all samples, including those analyzed later', () => withPage(async page => {
   await mockApi(page, name => ({ rejected: name === 'P4_27F.ab1', untrimmed: true }));

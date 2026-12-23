@@ -17,7 +17,7 @@ import { createRunState, sampleSlug } from './runstate.js';
 import { OUTPUT_KEYS, READ_DIRECTIONS, outputFasta, outputName, outputReport } from './outputs.js';
 import { attachBatchPanel } from './batchPanel.js';
 import { attachReferencePanel } from './referencePanel.js';
-import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings } from './results.js';
+import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings, mixedSignalOf } from './results.js';
 
 const runState = createRunState();
 let busy = false;
@@ -830,7 +830,7 @@ function setResultActions(enabled) {
     const hasSequence = extractCleanFasta(report).seq.length > 0;
     button.disabled = !enabled || (id ? (button.classList.contains('copy-btn') || button.classList.contains('download-btn') ? !report : !hasSequence) : false);
   });
-  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, .trace-base, [data-conflict-action]').forEach(button => {
+  resultsBox.querySelectorAll('.conflict-base, .uncalled-base, .trace-base, [data-conflict-action], .server-warn button').forEach(button => {
     button.disabled = !enabled;
   });
   referencePanel.setEnabled(enabled);
@@ -991,20 +991,39 @@ function inspectResultBase(id, site, source, conflictIndex) {
     renderConflictControls(id);
   }
   const label = resultTabs.find(tab => tab.dataset.output === id).textContent;
+  const panel = document.querySelector(`[data-output-panel="${id}"]`);
   const positions = read ? [`Original .ab1 base ${focused.forward ?? focused.reverse}`]
     : [focused.forward && `Forward .ab1: base ${focused.forward}`, focused.reverse && `Reverse .ab1: base ${focused.reverse}`].filter(Boolean);
   const code = site.base || (uncalled ? 'N' : '');
-  document.getElementById('traceReviewLabel').textContent = [
+  openTraceReview([
     `${label}: ${read ? 'FASTA' : 'consensus'} base ${site.position}${code ? ` (${code})` : ''}`,
     ...positions,
     'Blue outlines mark the selected bases.',
-  ].join('\n');
-  const panel = document.querySelector(`[data-output-panel="${id}"]`);
-  traceReturnTarget = { id, element: source?.isConnected ? source : panel.querySelector('[data-conflict-action="inspect"]') };
+  ], id, source?.isConnected ? source : panel.querySelector('[data-conflict-action="inspect"]'));
+}
+
+// Describe the selected bases above the chromatograms, with a way back to the result.
+function openTraceReview(lines, id, element) {
+  document.getElementById('traceReviewLabel').textContent = lines.join('\n');
+  traceReturnTarget = { id, element };
   const review = document.getElementById('traceReview');
   review.hidden = false;
   review.focus({ preventScroll: true });
   traceSection.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
+// Open the base where a read turns into a mixed signal.
+function inspectMixedSignal({ direction, first, last }, source) {
+  if (busy || !runState.isFresh()) return;
+  if (!traceViewer.focusPositions({ [direction]: first }, false)) {
+    setStatus('The chromatogram position for this base is unavailable.', true);
+    return;
+  }
+  tracePeakSelect.value = '';
+  updateTracePeakDetail('');
+  const read = runState.result.request.files.reverse ? `${direction === 'forward' ? 'Forward' : 'Reverse'} read` : 'Read';
+  openTraceReview([`${read}: double peaks continue from .ab1 base ${first} to ${last}`, 'A blue outline marks the first of these bases.'],
+    resultTabs.find(tab => tab.getAttribute('aria-selected') === 'true').dataset.output, source);
 }
 
 // Open one FASTA base of any result tab in the chromatograms.
@@ -1146,6 +1165,13 @@ function renderResults(result, edits = new Map()) {
     const block = document.createElement('div');
     block.className = 'server-warn';
     block.textContent = warning;
+    const mixed = mixedSignalOf(warning, result.reads);
+    if (mixed) {
+      const button = document.createElement('button');
+      Object.assign(button, { type: 'button', className: 'trace-btn', textContent: `Show base ${mixed.first} in the chromatogram` });
+      button.addEventListener('click', () => inspectMixedSignal(mixed, button));
+      block.append(button);
+    }
     return block;
   }));
   banner.hidden = result.warnings.length === 0;

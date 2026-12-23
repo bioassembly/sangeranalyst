@@ -209,7 +209,9 @@ export function attachBatchPanel({
       : facts.status === 'assembled' ? [...size('High confidence', facts.strict), ...size('Full merge', facts.full), ...size('Primer trimmed', facts.primerTrimmed)]
       : size('Candidate merge', facts.candidate);
     const title = { 'single read': 'Single read', assembled: 'Assembled' }[facts.status] || 'Overlap not validated';
-    return [facts.status === 'overlap not validated' ? 'review' : 'done', title, ...lines, extra, referenceLine(sample)];
+    const mixed = facts.mixedSignals.map(({ direction, first }) =>
+      `Double peaks continue from base ${first}${facts.status === 'single read' ? '' : ` of the ${direction} read`}`);
+    return [facts.status === 'overlap not validated' || mixed.length ? 'review' : 'done', title, ...lines, extra, ...mixed, referenceLine(sample)];
   }
 
   function updateRow(sample, context = listContext()) {

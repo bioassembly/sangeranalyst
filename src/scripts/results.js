@@ -115,6 +115,19 @@ export function displayAnalysisWarnings(warnings) {
     : warning);
 }
 
+// Parts of the reads where double peaks continue, in original .ab1 positions.
+export function mixedSignals(reads) {
+  return Object.entries(reads ?? {}).flatMap(([direction, { mixed_signal: mixed }]) => mixed
+    ? [{ direction, first: mixed.first_base, last: mixed.last_base, indelSize: mixed.indel_size }] : []);
+}
+
+// Find the part that a warning describes, so the page can open it in the chromatogram.
+export function mixedSignalOf(warning, reads) {
+  const reader = Object.keys(reads ?? {}).length > 1 ? direction => `${direction} read` : () => 'read';
+  return mixedSignals(reads).find(({ direction, first, last }) =>
+    warning.includes(`.ab1 bases ${first}–${last} of the ${reader(direction)}`));
+}
+
 // Preserve the server's labels, positions, gaps, spacing and match markers.
 // Secondary-peak tables, primer matches and report commentary are excluded.
 export function extractReadAlignment(report) {

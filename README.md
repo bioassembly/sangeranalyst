@@ -34,6 +34,7 @@ https://bioassembly.github.io/sangeranalyst
 - **Primer-binding visualization** — below the primer-trimmed FASTA, the map shows primer sites, gaps, mismatches, and the retained span. Single-read maps use the original chromatogram positions. Paired maps use Full Merge positions.
 - **Quality-weighted consensus.** Mott trimming, automatic read orientation, an overlap check, and mixed-base calls supported by both the reads and secondary-peak evidence.
 - **Mixed bases confirmed by both reads.** When both reads show the same secondary peak, **With ambiguity codes** appears below the consensus as a second FASTA. Click a coded base to see both traces.
+- **Warnings about mixed reads.** After a heterozygous insertion or deletion, or with two templates in one tube, double peaks continue base after base. A warning names the affected bases and opens the chromatogram where they start. It gives the size of the insertion or deletion when the peaks fit one.
 - **Smart upload & primer handling** — drag & drop `.ab1` auto-pairing (`_F`/`_R`, `27F`/`1492R`, etc.), 1-click `⇄` F/R swap, plus FASTA (`.fasta`/`.fa`/`.fna`/`.txt`) or pasted primer sequences (IUPAC accepted, min 10 bases).
 - **Clean FASTA & Full Report exports** — High-Confidence Consensus, Full Merge, and conditional Primer-Trimmed Consensus each provide **Copy FASTA** / **Download `.fasta`** (strict FASTA for BLAST/SnapGene/Biopython) alongside **Copy Report** / **Download Report (`.txt`)**; IUPAC ambiguity bases are highlighted strictly on sequence lines.
 - **Demo dataset** — **Try demo data** button loads the bundled control files instantly.
@@ -104,6 +105,8 @@ The shared **Secondary-peak detection** section follows the selected tab's seque
 
 Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. When the reads agree on a base and both show the same secondary peak, the consensus keeps the agreed base and **With ambiguity codes** adds the second one. A peak in only one read is often noise, so it stays in the peak table. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
 
+**Double peaks continue through .ab1 bases …** means that a read shows more than one sequence from there on, or that its peaks are not well separated. The FASTA still lists one base per position, so check that part in the chromatogram before you use it. The report of the read suggests a follow-up test. The warning never changes a base.
+
 Click an `N` in the FASTA view to inspect its chromatogram positions when the read data supplies a trace link. Use **Copy FASTA** or **Download .fasta** for a clean sequence, or export the complete text report.
 
 **NCBI BLASTn** and **NCBI BLASTx** open a new tab with the selected FASTA already filled in. BLASTn searches nucleotide databases. BLASTx translates the DNA and searches protein databases. Choose your search options and click **BLAST** on the NCBI page. Editing reads, primers, or settings disables these actions until you run **Analyze** again. [NCBI BLAST program guide](https://blast.ncbi.nlm.nih.gov/blast/BLAST_guide.pdf)
@@ -127,7 +130,7 @@ Earlier design proposals are recorded in the [results interface plan](docs/UI_IM
 
 | In the ZIP | Contents |
 | --- | --- |
-| `summary.tsv` | One row per sample: status, read quality, overlap, sequence lengths, conflicts, mixed bases, and warnings. |
+| `summary.tsv` | One row per sample: status, read quality, parts with continuing double peaks, overlap, sequence lengths, conflicts, mixed bases, and warnings. |
 | `high-confidence-consensus.fasta`, `full-merge.fasta`, and similar files | One FASTA per result type, with a record for each sample. |
 | `overlap-not-validated-full-merge.fasta` and similar files | Candidate assemblies that failed the overlap check. The other combined FASTAs leave them out. |
 | `reference-differences.tsv` | Differences from the reference, if you added one. |
@@ -186,7 +189,7 @@ The earlier milestones are based on the commit history. The `v1.3.0` tag identif
 | `1.1.0` | `c74f0a1` | Interactive chromatograms, peak inspection, and coverage maps. |
 | `1.2.0` | `2682f69` | Assembly evidence, links to original trace bases, prefilled BLAST, and single-site primer matching. |
 | `1.3.0` | `v1.3.0` | Single-read analysis, read FASTAs, manual trimming, consensus edits, and a reset for analysis settings. |
-| Next | | Batch analysis, reference comparison, mixed bases confirmed by both reads, chromatogram images, and traces aligned like the analysis. |
+| Next | | Batch analysis, reference comparison, mixed bases confirmed by both reads, warnings about mixed reads, chromatogram images, and traces aligned like the analysis. |
 
 ---
 

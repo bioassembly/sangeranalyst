@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings } from '../src/scripts/results.js';
+import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings, mixedSignals, mixedSignalOf } from '../src/scripts/results.js';
 import { extractCleanFasta, renderReportHtml } from '../src/scripts/sequtils.js';
 
 const alignment = [
@@ -427,6 +427,20 @@ test('current and legacy overlap validation warnings are shortened for display',
     warnings[2], warnings[3],
   ]);
   assert.match(warnings[0], /candidate overlap 15 bp/);
+});
+
+test('a warning about continuing double peaks leads to the read it describes', () => {
+  const part = indel_size => ({ mixed_signal: { first_base: 203, last_base: 445, double_peaks: 0.73, indel_size } });
+  const reads = { forward: part(14), reverse: part(null) };
+  const warning = read => `WARNING: Double peaks continue through .ab1 bases 203–445 of the ${read} (73% of them).`;
+  assert.deepEqual(mixedSignalOf(warning('forward read'), reads), { direction: 'forward', first: 203, last: 445, indelSize: 14 });
+  assert.equal(mixedSignalOf(warning('reverse read'), reads).direction, 'reverse');
+  assert.equal(mixedSignalOf(warning('read'), { forward: part(14) }).direction, 'forward');
+  assert.equal(mixedSignalOf(warning('forward read').replace('203', '20'), reads), undefined);
+  assert.equal(mixedSignalOf('WARNING: Overlap validation failed.', reads), undefined);
+  // Clean reads carry null, and older servers send no read facts.
+  assert.deepEqual(mixedSignals({ forward: { mixed_signal: null }, reverse: {} }), []);
+  assert.deepEqual([mixedSignals(undefined), mixedSignalOf(warning('read'), undefined)], [[], undefined]);
 });
 
 test('alignment differences use the same highlight across both reads and the marker row', () => {
