@@ -602,7 +602,7 @@ test('an empty list explains file names and offers a demo with a matching refere
   // The demo files are named like the examples, and the list treats them as described.
   const list = await page.locator('#batchTable tbody tr').evaluateAll(items => items.map(row =>
     [...[...row.querySelectorAll('.batch-file span:last-child')].map(file => file.textContent), row.querySelector('input').value]));
-  assert.deepEqual(list, names.map(([forward, reverse, sample]) => [forward, ...(reverse === 'none' ? [] : [reverse]), sample.split(',')[0]]));
+  assert.deepEqual(list, names.map(([forward, reverse, sample]) => [forward, ...(reverse === 'none' ? [] : [reverse]), sample.split(' ')[0]]));
   assert.deepEqual([await help.evaluate(details => details.open), await demo.isVisible()], [false, false]);
   assert.equal(await page.getByLabel('Forward primer (optional)').inputValue(), '', 'primers would apply to every sample');
   assert.equal(await page.locator('#batchAnalyzeBtn').textContent(), 'Analyze 3 samples');

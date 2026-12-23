@@ -131,7 +131,7 @@ Earlier design proposals are recorded in the [results interface plan](docs/UI_IM
    | `clone01_F.ab1` | `clone01_R.ab1` | clone01 |
    | `clone02_M13F.ab1` | `clone02_M13R.ab1` | clone02 |
    | `isolate7_27F.ab1` | `isolate7_1492R.ab1` | isolate7 |
-   | `clone03_F.ab1` | none | clone03_F, as a single read |
+   | `clone03_F.ab1` | none | clone03_F (single read) |
 
    **Check both files** marks a pair that matched only part of the name. Use **⇄**, **Split**, and **Pair** to correct the list.
 3. Add primers or change settings if needed. They apply to every sample.
