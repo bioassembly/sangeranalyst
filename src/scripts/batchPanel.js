@@ -49,6 +49,7 @@ export function attachBatchPanel({
   const downloadButton = byId('batchDownloadBtn'), clearButton = byId('batchClearBtn');
   const referenceButton = byId('batchReferenceBtn');
   const sampleBar = byId('batchSampleBar'), runOpenButton = byId('batchRunOpenBtn');
+  const format = byId('batchFormat'), demoButton = byId('loadDemoBtn');
   const previousButton = byId('batchPreviousBtn'), nextButton = byId('batchNextBtn');
 
   let samples = [];
@@ -246,6 +247,9 @@ export function attachBatchPanel({
     const pairs = samples.filter(sample => sample.reads.length > 1).length;
     const singles = samples.length - pairs;
     const parts = [pairs && count(pairs, 'read pair'), singles && count(singles, 'single read')].filter(Boolean);
+    // The naming help and the demo are for an empty list. The help can be opened again.
+    if (list.hidden === Boolean(samples.length)) format.open = !samples.length;
+    demoButton.hidden = active && samples.length > 0;
     list.hidden = !samples.length;
     heading.textContent = count(samples.length, 'sample');
     byId('batchCount').textContent = parts.join(' and ');
@@ -595,6 +599,7 @@ export function attachBatchPanel({
   });
 
   return {
+    addFiles,
     drop,
     setActive(next) {
       active = next;

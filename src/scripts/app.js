@@ -849,7 +849,7 @@ function updateReadMode() {
   const single = singleReadMode.checked, batch = batchMode.checked;
   document.getElementById('singleReadUpload').hidden = !single;
   document.getElementById('pairedReads').hidden = single || batch;
-  for (const el of [document.getElementById('readDropHint'), analyzeBtn, loadDemoBtn]) el.hidden = batch;
+  for (const el of [document.getElementById('readDropHint'), analyzeBtn]) el.hidden = batch;
   updateAnalyzeButton();
   setStatus('');
   traceViewer.setPeakCandidates(null);
@@ -1354,38 +1354,57 @@ analyzeBtn.addEventListener('click', async () => {
   }
 });
 
+const DEMO_READS = ['fwd_control.ab1', 'rev_control.ab1'], DEMO_PRIMERS = ['primer_fwd.fasta', 'primer_rev.fasta'];
+// Named like the examples in the page: two pairs and a single read of the same insert.
+const DEMO_BATCH = ['clone01_F.ab1', 'clone01_R.ab1', 'clone02_M13F.ab1', 'clone02_M13R.ab1', 'clone03_F.ab1'];
+const DEMO_REFERENCE = 'expected_insert.fasta';
+
+// Read every demo file before anything on the page changes.
+async function fetchDemo(readNames, textNames, folder, signal) {
+  const payloads = await Promise.all([...readNames, ...textNames].map(async name => {
+    const response = await fetch(`${BASE}demo/${folder}${name}`, { signal });
+    if (!response.ok) throw new Error('Demo files are unavailable.');
+    return response.arrayBuffer();
+  }));
+  if (payloads.some(buffer => buffer.byteLength > MAX_INPUT_BYTES)) throw new Error('Demo input exceeds the 5 MB limit.');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return {
+    reads: readNames.map((name, index) => {
+      parseABIF(payloads[index]);
+      return new File([payloads[index]], name, { type: 'application/octet-stream' });
+    }),
+    texts: payloads.slice(readNames.length).map(buffer => decoder.decode(buffer)),
+  };
+}
+
+function setPrimerTexts(forward, reverse) {
+  setPrimerMode('F', 'text');
+  setPrimerMode('R', 'text');
+  document.getElementById('primerF-text').value = forward;
+  document.getElementById('primerR-text').value = reverse;
+}
+
 loadDemoBtn?.addEventListener('click', async () => {
   if (busy) return;
   setBusyState(true);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 60000);
+  let batch = null;
   try {
-    const readInputs = activeReadInputs();
-    const names = ['fwd_control.ab1'];
-    if (readInputs.length === 2) names.push('rev_control.ab1');
-    names.push('primer_fwd.fasta', 'primer_rev.fasta');
-    const responses = await Promise.all(names.map(name => fetch(`${BASE}demo/${name}`, { signal: controller.signal })));
-    if (responses.some(resp => !resp.ok)) throw new Error('Demo files are unavailable.');
-    const payloads = await Promise.all(responses.map(response => response.arrayBuffer()));
-    if (payloads.some(buffer => buffer.byteLength > MAX_INPUT_BYTES)) throw new Error('Demo input exceeds the 5 MB limit.');
-    // Prepare every payload before changing the current files, primer modes or traces.
-    const files = readInputs.map((_, index) => {
-      parseABIF(payloads[index]);
-      return new File([payloads[index]], names[index], { type: 'application/octet-stream' });
-    });
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    const pFwd = normalizePrimer(decoder.decode(payloads[readInputs.length]));
-    const pRev = normalizePrimer(decoder.decode(payloads[readInputs.length + 1]));
-    setPrimerMode('F', 'text');
-    setPrimerMode('R', 'text');
-    document.getElementById('primerF-text').value = pFwd;
-    document.getElementById('primerR-text').value = pRev;
-    for (const [index, input] of readInputs.entries()) {
-      setInputFile(input, files[index]);
-      await validateAb1Field(input, false);
+    if (batchMode.checked) {
+      batch = await fetchDemo(DEMO_BATCH, [DEMO_REFERENCE], 'batch/', controller.signal);
+      setPrimerTexts('', '');
+    } else {
+      const readInputs = activeReadInputs();
+      const { reads, texts } = await fetchDemo(DEMO_READS.slice(0, readInputs.length), DEMO_PRIMERS, '', controller.signal);
+      setPrimerTexts(...texts.map(normalizePrimer));
+      for (const [index, input] of readInputs.entries()) {
+        setInputFile(input, reads[index]);
+        await validateAb1Field(input, false);
+      }
+      await refreshTraces();
+      setStatus('Demo dataset loaded (cane toad tyrosinase control). Press Analyze.');
     }
-    await refreshTraces();
-    setStatus('Demo dataset loaded (cane toad tyrosinase control). Press Analyze.');
   } catch (error) {
     setStatus(error.name === 'AbortError'
       ? 'Demo files took longer than 60 seconds to load. Try again shortly.'
@@ -1396,6 +1415,10 @@ loadDemoBtn?.addEventListener('click', async () => {
     setBusyState(false);
     setResultActions(runState.isFresh());
   }
+  if (!batch) return;
+  await batchPanel.addFiles(batch.reads);
+  referencePanel.suggest(batch.texts[0]);
+  setStatus('Demo dataset loaded (three simulated clones). Press Analyze 3 samples.');
 });
 
 const copyTimers = new WeakMap();

@@ -65,7 +65,7 @@ Every response carries a request ID: `analysis.request_id`, or `request_id` in a
 - Client enforces 5 MB max per file and 5M characters per pasted primer; keep that limit when touching validation.
 - Pasted primers are validated by `cleanAndValidateDNA(seq, 10)` — IUPAC ambiguity codes accepted, minimum 10 bases; validation messages must stay in sync with that behavior. Primer *files* get the same validation via `validatePrimerFile`.
 - Active primer mode (`isPrimerFileMode`) determines whether the file input or text input is read (`pF` may be a `File` or string — guard file checks with `instanceof File`).
-- "Try demo data" button fetches from `public/demo/` using the base path — keep those files in sync if demo assets move.
+- "Try demo data" button fetches from `public/demo/` using the base path — keep those files in sync if demo assets move. In batch mode it loads `public/demo/batch/`, whose files are named like the examples in the page, and fills in the matching reference.
 - Settings (`mottCutoff`, `qPhred`, `secPeak`) persist in localStorage under key `sangeranalyst-settings`; values are clamped to input min/max on load.
 
 ## Result state and validation

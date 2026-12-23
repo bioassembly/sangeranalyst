@@ -591,6 +591,48 @@ test('the list and the summary point out reads with continuing double peaks', ()
   ]);
 }));
 
+test('an empty list explains file names and offers a demo with a matching reference', () => withPage(async page => {
+  await page.getByLabel('Forward primer (optional)').fill('CCCCCCCCCC');
+  await page.getByRole('switch', { name: 'Multiple samples' }).check();
+  const help = page.locator('#batchFormat'), demo = button(page, 'Try demo data');
+  const names = await help.locator('tbody tr').evaluateAll(items => items.map(row => [...row.cells].map(cell => cell.textContent)));
+  assert.deepEqual([await help.evaluate(details => details.open), await demo.isVisible()], [true, true]);
+  await demo.click();
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Demo dataset loaded'));
+  // The demo files are named like the examples, and the list treats them as described.
+  const list = await page.locator('#batchTable tbody tr').evaluateAll(items => items.map(row =>
+    [...[...row.querySelectorAll('.batch-file span:last-child')].map(file => file.textContent), row.querySelector('input').value]));
+  assert.deepEqual(list, names.map(([forward, reverse, sample]) => [forward, ...(reverse === 'none' ? [] : [reverse]), sample.split(',')[0]]));
+  assert.deepEqual([await help.evaluate(details => details.open), await demo.isVisible()], [false, false]);
+  assert.equal(await page.getByLabel('Forward primer (optional)').inputValue(), '', 'primers would apply to every sample');
+  assert.equal(await page.locator('#batchAnalyzeBtn').textContent(), 'Analyze 3 samples');
+  assert.match(await page.locator('#referenceText').inputValue(), /^>pINS-1 expected insert\n[ACGT]{70}\n/);
+
+  await button(page, 'Remove all').click();
+  assert.deepEqual([await help.evaluate(details => details.open), await demo.isVisible()], [true, true]);
+  await page.getByRole('switch', { name: 'Multiple samples' }).uncheck();
+  assert.equal(await demo.isVisible(), true);
+}));
+
+test('local Flask: the demo batch assembles and shows both changed clones', { skip: !process.env.SANGER_INTEGRATION }, () => withPage(async page => {
+  await page.getByRole('switch', { name: 'Multiple samples' }).check();
+  await button(page, 'Try demo data').click();
+  await button(page, 'Analyze 3 samples').click();
+  await batchStatus(page, /3 of 3 samples analyzed/);
+  await button(page, 'Compare with a reference').click();
+  await button(page, 'Compare').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.batch-result')].every(cell => cell.textContent.includes('Reference: ')));
+  assert.deepEqual(await page.locator('.batch-result').evaluateAll(cells => cells.map(cell => [cell.firstChild.textContent, cell.lastChild.textContent])), [
+    ['Assembled', 'Reference: no differences'], ['Assembled', 'Reference: 1 difference'], ['Single read', 'Reference: 1 difference']]);
+  const changes = [];
+  for (const sample of ['clone02', 'clone03_F']) {
+    await openSample(page, sample);
+    if (sample === 'clone02') await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
+    changes.push(await page.locator('#referenceDifferences tbody tr').evaluateAll(items => items.map(row => [...row.cells].slice(0, -1).map(cell => cell.textContent))));
+  }
+  assert.deepEqual(changes, [[['C → T', '521', 'Both agree']], [['GGT deleted', '561–563']]]);
+}));
+
 test('one reference checks all samples, including those analyzed later', () => withPage(async page => {
   await mockApi(page, name => ({ rejected: name === 'P4_27F.ab1', untrimmed: true }));
   const other = 'TTGCGCAATCGGATCCTAGGCATTAGCGGCTATCCAAGTGGCATTCGAGCATCGGTAACT';

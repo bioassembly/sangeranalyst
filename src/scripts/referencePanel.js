@@ -175,5 +175,10 @@ export function attachReferencePanel({ inspect, download, onChange }) {
     (reference ? byId('referenceLoaded') : textInput).focus({ preventScroll: true });
   }
 
-  return { show, setEnabled, focus };
+  // Fill in an example, but never replace what the user entered.
+  function suggest(text) {
+    if (!reference && !textInput.value.trim()) textInput.value = text;
+  }
+
+  return { show, setEnabled, focus, suggest };
 }

@@ -1,1 +1,2 @@
 Demo data sourced from [Raw Sanger sequencing data for CRISPR-Cas9 edited cane toad tyrosinase gene / https://doi.org/10.1101/2025.05.15.654396], publicly available.
+The reads in batch/ are simulated from a made-up insert (expected_insert.fasta). clone02 has one changed base and clone03 lacks three.

@@ -59,6 +59,8 @@ DOI: https://doi.org/10.1101/2025.05.15.654396
 
 These files are available in the **`public/demo/`** directory of this repository (also loadable directly in the app via the **Try demo data** button).
 
+With **Multiple samples** turned on, the same button loads three simulated clones from **`public/demo/batch/`**, together with their expected sequence. `clone02` has one changed base, and `clone03` lacks three.
+
 ---
 
 ## 🚀 Usage Guide
@@ -121,8 +123,17 @@ Earlier design proposals are recorded in the [results interface plan](docs/UI_IM
 
 ## 📦 Analyzing Multiple Samples
 
-1. Turn on **Multiple samples**. Select all chromatograms, or drop files or a folder. A list holds up to 96 samples.
-2. Check the pairs. Files pair when their names differ only in the read direction, such as `S1_F.ab1` and `S1_R.ab1`, or `Colony_1F.ab1` and `Colony_1R.ab1`. Primer names such as `27F` and `1492R` work as well. **Check both files** marks a pair that matched only part of the name. Use **⇄**, **Split**, and **Pair** to correct the list. A file without a partner runs as a single read.
+1. Turn on **Multiple samples** and select all your chromatograms, or drop in a whole folder. A list holds up to 96 samples. **Try demo data** shows how it works with three example clones.
+2. Check the pairs. Reads are matched by file name, so use the same sample name for both reads and add the direction or the primer:
+
+   | Forward read | Reverse read | Sample |
+   | --- | --- | --- |
+   | `clone01_F.ab1` | `clone01_R.ab1` | clone01 |
+   | `clone02_M13F.ab1` | `clone02_M13R.ab1` | clone02 |
+   | `isolate7_27F.ab1` | `isolate7_1492R.ab1` | isolate7 |
+   | `clone03_F.ab1` | none | clone03_F, as a single read |
+
+   **Check both files** marks a pair that matched only part of the name. Use **⇄**, **Split**, and **Pair** to correct the list.
 3. Add primers or change settings if needed. They apply to every sample.
 4. Click **Analyze samples**. Samples run one at a time. You can stop, continue later, and retry failed samples without repeating the finished ones.
 5. Click **Open** to review a sample. Each sample keeps its own manual trimming and consensus edits.

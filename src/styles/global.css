@@ -1244,6 +1244,12 @@ pre .amb{
 .read-modes { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
 .batch-panel { --result-accent: #075bbd; display: grid; gap: var(--space-md); }
 .batch-panel[hidden], .batch-sample-bar[hidden], .batch-head-actions .result-btn[hidden] { display: none; }
+.batch-format { font-size: 13px; line-height: 1.5; color: #26374a; }
+.batch-format summary { width: fit-content; color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; }
+.batch-format p { margin: 6px 0 4px; color: #58697b; }
+.batch-format table { width: 100%; max-width: 600px; border-collapse: collapse; text-align: left; }
+.batch-format :is(th, td) { padding: 6px 12px 6px 0; border-bottom: 1px solid #e6ebf2; font-weight: 400; overflow-wrap: anywhere; }
+.batch-format th { color: #58697b; }
 .batch-rejected { font-size: 13px; line-height: 1.5; color: #b91c1c; }
 .batch-rejected p { margin: 0; font-weight: 600; }
 .batch-rejected ul { margin: 4px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
@@ -1290,6 +1296,8 @@ pre .amb{
 .batch-sample-bar + .trace-section { margin-top: var(--space-md); }
 
 @media (max-width: 640px) {
+  .batch-format :is(th, td) { padding-right: 6px; font-size: 12px; }
+  .batch-format code { font-size: 10.5px; }
   .batch-head-actions { width: 100%; margin-left: 0; }
   .batch-head-actions .result-btn { flex: 1 1 auto; min-height: 40px; justify-content: center; }
   .batch-table-wrap { max-height: 70vh; }
