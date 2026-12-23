@@ -49,7 +49,7 @@ const jsonLd = {
           name: 'What file types does SangerAnalyst support?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Applied Biosystems .ab1 chromatograms (.abi works too): a single read, a forward and reverse pair, or a whole batch. Primers are optional — upload them as FASTA (.fasta, .fa, .fna, .txt) or paste the sequence directly.',
+            text: 'SangerAnalyst reads Applied Biosystems .ab1 chromatograms (.abi works too), as a single read, a forward and reverse pair, or a whole batch. Primers are optional, and you can upload them as FASTA (.fasta, .fa, .fna, .txt) or paste the sequence directly.',
           },
         },
         {
@@ -57,7 +57,7 @@ const jsonLd = {
           name: 'Is SangerAnalyst free to use?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes — SangerAnalyst is completely free and requires no account or installation. Upload your chromatograms and download the results.',
+            text: 'SangerAnalyst is completely free and requires no account or installation. Upload your chromatograms and download the results.',
           },
         },
         {
@@ -65,7 +65,7 @@ const jsonLd = {
           name: 'How does SangerAnalyst merge forward and reverse reads?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: "Reads are trimmed with Mott's algorithm, oriented automatically, aligned, and combined into a quality-weighted consensus. Sequencing errors are corrected from the higher-quality strand, and the overlap is statistically validated before a high-confidence consensus is produced.",
+            text: "Reads are trimmed with Mott's algorithm, oriented automatically, aligned, and combined into a quality-weighted consensus. Sequencing errors are corrected from the higher-quality strand, and the overlap is statistically validated before the high-confidence consensus is produced.",
           },
         },
         {
@@ -73,7 +73,7 @@ const jsonLd = {
           name: 'Can SangerAnalyst detect heterozygotes or mixed templates?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. Secondary peaks above your threshold are called as IUPAC ambiguity codes (R, Y, K, M, S, W) — in a pair, only when both reads back them up. And if a read splits into two overlapping sequences, for example after a heterozygous indel, a warning takes you to the spot where it starts.',
+            text: 'Both show up as secondary peaks. Peaks above your threshold are called as IUPAC ambiguity codes (R, Y, K, M, S, W), and in a pair, both reads have to back them up. If a read splits into two overlapping sequences, for example after a heterozygous indel, a warning takes you to the spot where it starts.',
           },
         },
         {
@@ -81,7 +81,7 @@ const jsonLd = {
           name: 'Does it work with longer amplicons like 16S rRNA (~1,500 bp)?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. With ~900 bp forward and reverse reads sharing ~300 bp of overlap, the High-Confidence Consensus covers the validated overlap while the Full Merge output reconstructs the entire ~1,500 bp span. Primer trimming then yields the longest methodologically reliable sequence.',
+            text: 'With ~900 bp reads sharing ~300 bp of overlap, the High-Confidence Consensus covers the validated overlap while the Full Merge reconstructs the entire ~1,500 bp span. Primer trimming then yields the longest methodologically reliable sequence.',
           },
         },
         {
@@ -89,7 +89,7 @@ const jsonLd = {
           name: 'Can I analyze several samples at once?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes — turn on Multiple samples and drop in all your files or a whole folder, up to 96 samples at a time. Forward and reverse reads are matched by file name, and everything downloads as a single ZIP.',
+            text: 'Turn on Multiple samples and drop in all your files or a whole folder, up to 96 samples at a time. Forward and reverse reads are matched by file name, and everything downloads as a single ZIP.',
           },
         },
         {
@@ -97,7 +97,7 @@ const jsonLd = {
           name: 'Can I align my sequence to a reference?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes — open Align to a reference below your results and paste or upload the sequence you expect. You get the identity and a list of variants, each with a link to its peaks, and one reference can check a whole batch.',
+            text: 'Open Align to a reference below your results and paste or upload the sequence you expect. You get the identity and a list of variants, each with a link to its peaks, and one reference can check a whole batch.',
           },
         },
         {
@@ -105,7 +105,7 @@ const jsonLd = {
           name: 'Are my chromatograms stored?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'No. Your files are processed in memory and gone once you have your results. Only technical details such as read length and quality are logged — never your sequences or file names.',
+            text: 'Your files are processed in memory and gone once you have your results. Only technical details such as read length and quality are logged, never your sequences or file names.',
           },
         },
         {
@@ -113,7 +113,7 @@ const jsonLd = {
           name: 'Do I need to install anything?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'No. SangerAnalyst is a web tool — open the page, drop in your chromatograms, and download the results. Nothing to install or configure.',
+            text: 'SangerAnalyst is a web tool, so there is nothing to install. Open the page, drop in your chromatograms, and download the results.',
           },
         },
       ],

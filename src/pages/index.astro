@@ -606,7 +606,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Applied Biosystems <code>.ab1</code> chromatograms (<code>.abi</code> works too): a single read, a forward and reverse pair, or a whole batch. Primers are optional — upload them as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or paste the sequence directly.</p>
+            <p>SangerAnalyst reads Applied Biosystems <code>.ab1</code> chromatograms (<code>.abi</code> works too), as a single read, a forward and reverse pair, or a whole batch. Primers are optional, and you can upload them as FASTA (<code>.fasta</code>, <code>.fa</code>, <code>.fna</code>, <code>.txt</code>) or paste the sequence directly.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -615,7 +615,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes — completely free, no account, nothing to install. Upload your chromatograms and download the results.</p>
+            <p>SangerAnalyst is completely free and requires no account or installation. Upload your chromatograms and download the results.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -633,7 +633,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes. Secondary peaks above your threshold are called as IUPAC ambiguity codes (R, Y, K, M, S, W) — in a pair, only when both reads back them up. And if a read splits into two overlapping sequences, for example after a heterozygous indel, a warning takes you to the spot where it starts.</p>
+            <p>Both show up as secondary peaks. Peaks above your threshold are called as IUPAC ambiguity codes (R, Y, K, M, S, W), and in a pair, both reads have to back them up. If a read splits into two overlapping sequences, for example after a heterozygous indel, a warning takes you to the spot where it starts.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -642,7 +642,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes. With ~900 bp reads sharing ~300 bp of overlap, the High-Confidence Consensus covers the validated overlap while the Full Merge reconstructs the entire ~1,500 bp span. Primer trimming then yields the longest methodologically reliable sequence.</p>
+            <p>With ~900 bp reads sharing ~300 bp of overlap, the High-Confidence Consensus covers the validated overlap while the Full Merge reconstructs the entire ~1,500 bp span. Primer trimming then yields the longest methodologically reliable sequence.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -651,7 +651,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes — turn on <strong>Multiple samples</strong> and drop in all your files or a whole folder, up to 96 samples at a time. Forward and reverse reads are matched by file name, and everything downloads as a single ZIP.</p>
+            <p>Turn on <strong>Multiple samples</strong> and drop in all your files or a whole folder, up to 96 samples at a time. Forward and reverse reads are matched by file name, and everything downloads as a single ZIP.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -660,7 +660,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes — open <strong>Align to a reference</strong> below your results and paste or upload the sequence you expect. You get the identity and a list of variants, each with a link to its peaks, and one reference can check a whole batch.</p>
+            <p>Open <strong>Align to a reference</strong> below your results and paste or upload the sequence you expect. You get the identity and a list of variants, each with a link to its peaks, and one reference can check a whole batch.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -669,7 +669,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>No. Your files are processed in memory and gone once you have your results. Only technical details such as read length and quality are logged — never your sequences or file names.</p>
+            <p>Your files are processed in memory and gone once you have your results. Only technical details such as read length and quality are logged, never your sequences or file names.</p>
           </div>
         </details>
         <details class="faq-item">
@@ -678,7 +678,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>No. Open the page, drop in your chromatograms, and download the results.</p>
+            <p>SangerAnalyst is a web tool, so there is nothing to install. Open the page, drop in your chromatograms, and download the results.</p>
           </div>
         </details>
       </div>
