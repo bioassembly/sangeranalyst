@@ -5,7 +5,7 @@ import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge, mi
 import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
 import { compareToReference } from './reference.js';
 import { readCalls } from './evidence.js';
-import { isConfirmed, matchPercent, referenceDifferencesTsv, unmatchedBases } from './referenceReport.js';
+import { identityPercent, isVariant, matchPercent, referenceDifferencesTsv, unalignedBases } from './referenceReport.js';
 
 export const MAX_SAMPLES = 96;
 
@@ -315,7 +315,7 @@ export function compareSample(sample, reference) {
   const { seq } = extractCleanFasta(outputFasta(sample.result, id, sample.edits.get(id)));
   if (!seq) return null;
   const comparison = compareToReference(seq, reference);
-  return { id, comparison, unmatched: comparison && unmatchedBases(comparison, reference, seq.length) };
+  return { id, comparison, unaligned: comparison && unalignedBases(comparison, reference, seq.length) };
 }
 
 // ==================== EXPORT ====================
@@ -325,7 +325,7 @@ const SUMMARY_COLUMNS = [
   'mixed_signal_bases', 'overlap_compared_bases', 'overlap_identity_percent',
   'high_confidence_bases', 'high_confidence_n', 'conflicts', 'mixed_bases_in_both_reads', 'full_merge_bases', 'full_merge_n',
   'primer_trimmed_bases', 'primer_trimmed_n', 'single_read_bases', 'single_read_n', 'unvalidated_merge_bases',
-  'reference_compared_bases', 'reference_identity_percent', 'reference_differences', 'reference_unmatched_bases',
+  'reference_aligned_bases', 'reference_identity_percent', 'reference_variants', 'reference_unaligned_bases',
   'manual_edits', 'warnings', 'message', 'folder', 'request_id',
 ];
 
@@ -384,7 +384,7 @@ export function batchFiles(samples, {
       if (!fasta || id.endsWith('Mixed') || isRead !== (status === 'single read')) continue;
       addRecord(combinedPath(id, validated), header(id), data);
     }
-    const { id: comparedId, comparison, unmatched } = (reference && result && compare(sample)) || {};
+    const { id: comparedId, comparison, unaligned } = (reference && result && compare(sample)) || {};
     if (comparison) comparisons.push({ name: header(comparedId), reference, comparison, calls: readCalls(result, comparedId) });
 
     const [first, second] = sample.reads;
@@ -399,9 +399,8 @@ export function batchFiles(samples, {
       overlap?.informative, overlap?.informative ? matchPercent(overlap.matches, overlap.informative) : '',
       ...size('strict'), facts.conflicts, facts.mixed, ...size('full'),
       ...size('primerTrimmed'), ...size('read'), facts.candidate?.bases,
-      ...(comparison ? [comparison.identity.compared, matchPercent(comparison.identity.matches, comparison.identity.compared),
-        comparison.differences.filter(isConfirmed).length, unmatched]
-        : ['', '', reference && result && (comparedId ? 'no match' : 'not compared'), '']),
+      ...(comparison ? [comparison.identity.compared, identityPercent(comparison.identity), comparison.differences.filter(isVariant).length, unaligned]
+        : ['', '', reference && result && (comparedId ? 'no match' : 'skipped'), '']),
       facts.edits || '',
       result?.warnings.join(' | '), sample.message, folder, analysis?.request_id,
     ]);
@@ -441,7 +440,7 @@ export function batchFiles(samples, {
   };
   return [
     { path: 'summary.tsv', data: tsvTable([SUMMARY_COLUMNS, ...rows]) },
-    ...(reference ? [{ path: 'reference-differences.tsv', data: referenceDifferencesTsv(comparisons) }] : []),
+    ...(reference ? [{ path: 'reference-variants.tsv', data: referenceDifferencesTsv(comparisons) }] : []),
     ...COMBINED_PATHS.filter(path => combined.has(path)).map(path => ({ path, data: combined.get(path) })),
     { path: 'manifest.json', data: `${JSON.stringify(manifest, null, 2)}\n` },
     ...files,

@@ -104,8 +104,8 @@ test('each kind of difference has its reference and sequence position on both st
   assert.deepEqual(direct.differences.map(summary), expected);
   assert.deepEqual(direct.differences.map(({ sequenceStart, sequenceEnd }) => [sequenceStart, sequenceEnd]), places);
   assert.deepEqual([direct.reversed, direct.referenceSpan, direct.sequenceSpan, direct.repeated], [false, [200, 600], [0, sequence.length], false]);
-  // Mixed bases, Ns and gaps are left out of the identity. The two substitutions are not.
-  assert.deepEqual(direct.identity, { matches: 400 - 7 - 3 - 1 - 2, compared: 400 - 7 - 3 - 1 });
+  // Mixed bases and Ns are left out of the identity. The two substitutions and every base of a gap count.
+  assert.deepEqual(direct.identity, { matches: 400 - 7 - 3 - 1 - 2, compared: 400 - 7 - 3 - 1, gaps: removed.length + insert.length });
   assert.equal(direct.rows.reference.replaceAll('-', ''), reference.slice(200, 600));
   assert.equal(direct.rows.sequence.replaceAll('-', ''), sequence);
 

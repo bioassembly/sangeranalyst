@@ -127,6 +127,7 @@ async function mockApi(page, respond = () => ({})) {
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const row = (page, name) => page.locator('#batchTable tbody tr').filter({ has: button(page, `Open ${name}`) });
 const batchStatus = (page, pattern) => page.waitForFunction(source => new RegExp(source).test(document.querySelector('#batchStatus').textContent), pattern.source);
+const plainSpaces = text => text.replaceAll('\u00a0', ' ');
 const names = page => page.locator('#batchTable .batch-name input').evaluateAll(inputs => inputs.map(input => input.value));
 const states = page => page.locator('#batchTable .batch-state').allTextContents();
 
@@ -619,11 +620,12 @@ test('local Flask: the demo batch assembles and shows both changed clones', { sk
   await button(page, 'Try demo data').click();
   await button(page, 'Analyze 3 samples').click();
   await batchStatus(page, /3 of 3 samples analyzed/);
-  await button(page, 'Compare with a reference').click();
-  await button(page, 'Compare').click();
+  await button(page, 'Align to a reference').click();
+  await button(page, 'Align').click();
   await page.waitForFunction(() => [...document.querySelectorAll('.batch-result')].every(cell => cell.textContent.includes('Reference: ')));
-  assert.deepEqual(await page.locator('.batch-result').evaluateAll(cells => cells.map(cell => [cell.firstChild.textContent, cell.lastChild.textContent])), [
-    ['Assembled', 'Reference: no differences'], ['Assembled', 'Reference: 1 difference'], ['Single read', 'Reference: 1 difference']]);
+  const results = await page.locator('.batch-result').evaluateAll(cells => cells.map(cell => [cell.firstChild.textContent, cell.lastChild.textContent]));
+  assert.deepEqual(results.map(([state, line]) => [state, plainSpaces(line)]), [
+    ['Assembled', 'Reference: 100% identity, no variants'], ['Assembled', 'Reference: 99.9% identity, 1 variant'], ['Single read', 'Reference: 99.6% identity, 1 variant']]);
   const changes = [];
   for (const sample of ['clone02', 'clone03_F']) {
     await openSample(page, sample);
@@ -639,41 +641,41 @@ test('one reference checks all samples, including those analyzed later', () => w
   await page.getByLabel('Forward primer (optional)').fill('CCCCCCCCCC');
   await startBatch(page, [...pair(1), ...pair(2), ...pair(4), upload('Half.ab1', bases(2) + other), upload('Other.ab1', other)]);
   const referenceButton = page.locator('#batchReferenceBtn');
-  assert.equal(await referenceButton.isDisabled(), true, 'nothing to compare yet');
+  assert.equal(await referenceButton.isDisabled(), true, 'nothing to align yet');
   await analyzeAll(page);
-  await button(page, 'Compare with a reference').click();
+  await button(page, 'Align to a reference').click();
   await page.waitForFunction(() => document.activeElement.id === 'referenceText');
   assert.match(await page.locator('#batchSampleTitle').textContent(), /^Half /, 'opens a sample so the reference can be added');
 
-  // A primer trim that changed nothing cannot be compared, so the button moves to another tab.
+  // A primer trim that changed nothing cannot be aligned, so the button moves to another tab.
   await openSample(page, 'P1');
   await page.getByRole('tab', { name: 'Primer trimmed', exact: true }).click();
   assert.equal(await page.locator('#referenceSection').isVisible(), false);
-  await button(page, 'Compare with a reference').click();
+  await button(page, 'Align to a reference').click();
   await page.waitForFunction(() => document.activeElement.id === 'referenceText');
   assert.equal(await page.getByRole('tab', { name: 'Full merge', exact: true }).getAttribute('aria-selected'), 'true');
 
   const reference = bases(2).replace('CATGC', 'CACGC') + [...other + other].reverse().join(''); // The flank matches no sample.
   await page.getByLabel('Reference sequence').fill(`>Expected insert\n${reference}`);
-  await button(page, 'Compare').click();
-  const line = name => row(page, name).locator('.batch-result > div').last().textContent();
+  await button(page, 'Align').click();
+  const line = async name => plainSpaces(await row(page, name).locator('.batch-result > div').last().textContent());
   await page.waitForFunction(() => document.querySelectorAll('#batchTable tbody tr').length === [...document.querySelectorAll('.batch-result')].filter(cell => cell.textContent.includes('Reference: ')).length);
-  assert.equal(await line('P2'), 'Reference: 1 difference');
-  assert.equal(await line('P1'), 'Reference: 2 differences');
+  assert.equal(await line('P2'), 'Reference: 98.4% identity, 1 variant');
+  assert.equal(await line('P1'), 'Reference: 96.7% identity, 2 variants');
   assert.equal(await line('Other'), 'Reference: no match');
-  assert.equal(await line('P4'), 'Reference: not compared');
-  assert.equal(await line('Half'), 'Reference: 1 difference, 59 bases not matched', 'one base of the flank matches by chance');
-  assert.match(await page.locator('#batchStatus').textContent(), /Full merge compared with Expected insert\./);
+  assert.equal(await line('P4'), 'Reference: skipped');
+  assert.equal(await line('Half'), 'Reference: 98.4% identity, 1 variant, 59 bases not aligned', 'one base of the flank matches by chance');
+  assert.match(await page.locator('#batchStatus').textContent(), /Full merge aligned to Expected insert\./);
 
   await addFiles(page, pair(3));
   await page.locator('#batchAnalyzeBtn').click();
   await batchStatus(page, /1 of 1 sample analyzed/);
-  assert.match(await line('P3'), /^Reference: (no|\d) differences?$/);
+  assert.match(await line('P3'), /^Reference: [\d.]+% identity, (no|\d) variants?$/);
   const { files, summary } = await downloadZip(page);
-  assert.deepEqual(summary.map(({ sample, reference_differences }) => [sample, reference_differences]).sort(),
-    [['Half', '1'], ['Other', 'no match'], ['P1', '2'], ['P2', '1'], ['P3', summary.find(({ sample }) => sample === 'P3').reference_differences], ['P4', 'not compared']]);
-  assert.equal(summary.find(({ sample }) => sample === 'Half').reference_unmatched_bases, '59');
-  assert.match(files['reference-differences.tsv'], /^P2 full-merge\tExpected insert\t[0-9a-f]{64}\tsame\tsubstitution\t25\t25\tC\tT\t25\t25\tfull\tT\t50\tfull\tT\t50$/m);
+  assert.deepEqual(summary.map(({ sample, reference_variants }) => [sample, reference_variants]).sort(),
+    [['Half', '1'], ['Other', 'no match'], ['P1', '2'], ['P2', '1'], ['P3', summary.find(({ sample }) => sample === 'P3').reference_variants], ['P4', 'skipped']]);
+  assert.equal(summary.find(({ sample }) => sample === 'Half').reference_unaligned_bases, '59');
+  assert.match(files['reference-variants.tsv'], /^P2 full-merge\tExpected insert\t[0-9a-f]{64}\tsame\tsubstitution\t25\t25\tC\tT\t25\t25\tfull\tT\t50\tfull\tT\t50$/m);
 
   await openSample(page, 'P2');
   assert.equal(await page.locator('#referenceName').textContent(), 'Expected insert');
@@ -682,5 +684,5 @@ test('one reference checks all samples, including those analyzed later', () => w
   assert.deepEqual([await view.isEnabled(), await view.evaluate(node => node.isConnected)], [true, true], 'the list is kept, so focus can return to it');
   await button(page, 'Change reference').click();
   assert.equal(await page.locator('#batchTable').getByText('Reference: ').count(), 0);
-  assert.equal(await button(page, 'Compare with a reference').isEnabled(), true);
+  assert.equal(await button(page, 'Align to a reference').isEnabled(), true);
 }));

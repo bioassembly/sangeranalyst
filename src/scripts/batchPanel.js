@@ -4,7 +4,7 @@ import {
   MAX_SAMPLES, arrangeSamples, batchFiles, clearResult, compareSample, createSample, editCount, filesFromEntries,
   orderReads, pairName, repeatedNames, runSamples, sampleFacts,
 } from './batch.js';
-import { isConfirmed } from './referenceReport.js';
+import { describeVerdict } from './referenceReport.js';
 import { sha256 } from './runstate.js';
 import { isChromatogramName, withoutExtension } from './sequtils.js';
 import { createZip } from './zip.js';
@@ -161,10 +161,10 @@ export function attachBatchPanel({
   function referenceLine(sample) {
     const known = comparisonOf(sample);
     if (!known) return '';
-    const { id, comparison, unmatched } = known;
-    if (!comparison) return id ? 'Reference: no match' : 'Reference: not compared';
-    const differences = comparison.differences.filter(isConfirmed).length;
-    return `Reference: ${differences ? count(differences, 'difference') : 'no differences'}${unmatched ? `, ${count(unmatched, 'base')} not matched` : ''}`;
+    const { id, comparison, unaligned } = known;
+    if (!comparison) return id ? 'Reference: no match' : 'Reference: skipped';
+    const line = `Reference: ${describeVerdict(comparison)}${unaligned ? `, ${count(unaligned, 'base')} not aligned` : ''}`;
+    return line.replace(/([^,:]) /g, '$1\u00a0'); // The narrow column breaks between the parts, not inside "1 variant".
   }
 
   const rowOf = sample => table.tBodies[0].querySelector(`tr[data-sample="${sample.id}"]`);
@@ -269,13 +269,13 @@ export function attachBatchPanel({
     stopButton.disabled = !controller || controller.signal.aborted;
     downloadButton.disabled = locked || outdated > 0 || missing === samples.length;
     referenceButton.disabled = locked || missing === samples.length;
-    referenceButton.textContent = reference ? 'Show the reference' : 'Compare with a reference';
+    referenceButton.textContent = reference ? 'Show the reference' : 'Align to a reference';
     clearButton.disabled = locked;
     fileInput.disabled = locked;
     progress.hidden = !controller;
 
     if (!controller) {
-      const hints = [notice, reference && missing < samples.length && `${pairs ? 'Full merge compared' : 'Compared'} with ${reference.name}.`];
+      const hints = [notice, reference && missing < samples.length && `${pairs ? 'Full merge aligned' : 'Aligned'} to ${reference.name}.`];
       if (outdated) hints.push(`Inputs changed after ${count(outdated, 'sample was', 'samples were')} analyzed. Analyze again before downloading.`);
       else if (missing && missing < samples.length) hints.push(`The ZIP covers the finished samples and lists ${missing} without a result.`);
       status.textContent = hints.filter(Boolean).join(' ');

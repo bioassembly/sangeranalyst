@@ -411,25 +411,25 @@ test('the summary compares every finished sample with one reference and reports 
   const reference = { ...parseReference(`>Insert 1\nACCTGA${insert}GGATCC`), hash: 'abc' };
   // Manual edits count, as in the exported FASTA. Bases that match nothing are counted on their own.
   assert.deepEqual(samples.map(sample => compareSample(sample, reference)?.comparison?.differences.length), [0, 2, undefined, undefined, undefined, 0]);
-  assert.deepEqual(samples.map(sample => compareSample(sample, reference)?.unmatched), [0, 0, null, undefined, undefined, 29]);
+  assert.deepEqual(samples.map(sample => compareSample(sample, reference)?.unaligned), [0, 0, null, undefined, undefined, 29]);
 
   const contents = byPath(batchFiles(samples, { reference }));
   const [header, ...rows] = contents.get('summary.tsv').split('\n').slice(0, -1).map(line => line.split('\t'));
   const column = name => rows.map(row => row[header.indexOf(name)]);
-  assert.deepEqual(column('reference_compared_bases'), ['45', '45', '', '', '', '45']);
-  assert.deepEqual(column('reference_identity_percent'), ['100.0', '95.5', '', '', '', '100.0']);
-  assert.deepEqual(column('reference_differences'), ['0', '2', 'no match', 'not compared', '', '0']);
-  assert.deepEqual(column('reference_unmatched_bases'), ['0', '0', '', '', '', '29']);
+  assert.deepEqual(column('reference_aligned_bases'), ['45', '45', '', '', '', '45']);
+  assert.deepEqual(column('reference_identity_percent'), ['100', '95.6', '', '', '', '100']);
+  assert.deepEqual(column('reference_variants'), ['0', '2', 'no match', 'skipped', '', '0']);
+  assert.deepEqual(column('reference_unaligned_bases'), ['0', '0', '', '', '', '29']);
   assert.deepEqual(column('mixed_bases_in_both_reads').slice(0, 3), ['1', '', '']); // The second result comes from an older server.
   assert.deepEqual(column('mixed_signal_bases'), ['forward 203 to 445 (14-base indel); reverse 80 to 300', '', '1 to 41', '', '', '']);
   assert.deepEqual(['forward_or_single_kept_bases', 'forward_or_single_mean_phred', 'reverse_kept_bases', 'reverse_mean_phred',
-    'overlap_compared_bases', 'overlap_identity_percent'].map(name => column(name)[0]), ['700', '48.2', '650', '40', '300', '99.6']);
-  assert.deepEqual(contents.get('reference-differences.tsv').split('\n').slice(1), [
+    'overlap_compared_bases', 'overlap_identity_percent'].map(name => column(name)[0]), ['700', '48.2', '650', '40', '300', '99.7']);
+  assert.deepEqual(contents.get('reference-variants.tsv').split('\n').slice(1), [
     'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t7\t7\tG\tC\t1\t1\t\t\t\t\t\t',
     'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t27\t27\tT\tC\t21\t21\t\t\t\t\t\t', '',
   ]);
   assert.deepEqual(JSON.parse(contents.get('manifest.json')).reference, { name: 'Insert 1', bases: 57, circular: false, sha256: 'abc' });
-  assert.equal(byPath(batchFiles(samples)).has('reference-differences.tsv'), false);
+  assert.equal(byPath(batchFiles(samples)).has('reference-variants.tsv'), false);
 });
 
 test('a primer trim that changes nothing is reported without a second copy of the sequence', () => {

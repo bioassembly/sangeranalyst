@@ -10,7 +10,7 @@ Astro static site for SangerAnalyst — single page (`src/pages/index.astro`), v
 | `outputs.js` | Output keys, file names, and exported text |
 | `sequtils.js`, `runstate.js` | FASTA, primer, and file-name helpers; request generations |
 | `batch.js`, `batchPanel.js`, `zip.js` | Batch logic, its controls, and the ZIP writer |
-| `reference.js`, `referenceReport.js`, `referencePanel.js` | Reference comparison, its text and table output, and its controls |
+| `reference.js`, `referenceReport.js`, `referencePanel.js` | Reference alignment, its text and table output, and its controls |
 | `evidence.js` | Calls and scores of each read at a FASTA position |
 
 Only `app.js` and the two `*Panel.js` files touch the page. Keep the others free of DOM access so Node can test them. `traceviewer.js` draws on the canvases it receives.
@@ -60,7 +60,7 @@ Every response carries a request ID: `analysis.request_id`, or `request_id` in a
 - `placeReads` puts paired traces on shared columns: it aligns the analysis windows with the scores of the analysis and lets the score choose the strand. `beatsChance` in `reference.js` rejects overlaps that unrelated reads could share. Each trace then starts at its own first base. `alignReads` repeats this when the analysis windows change. The server applies its own overlap test, so a borderline pair can differ from the preview. A validated result settles the orientation.
 - This repository is public and the backend is private. Do not copy analysis rules or thresholds from the backend into this repository without the owner's approval.
 - `renderConsensusHtml` highlights bases on FASTA sequence lines and adds trace links where coordinates are available. `extractCleanFasta` takes the FASTA header and sequence from the report for export.
-- Output keys and file labels live in `outputs.js`. The result view, the batch ZIP, and the reference comparison all use them, so a new output needs one entry in each table there.
+- Output keys and file labels live in `outputs.js`. The result view, the batch ZIP, and the reference alignment all use them, so a new output needs one entry in each table there.
 - File inputs pre-validate on change: ABIF magic bytes + 5 MB size, inline error `<div class="file-err">` inserted after the input (`fileFErr`/`fileRErr`). Backend errors are mapped: 400 shows the backend's JSON message, 413/500 get friendly overrides.
 - Client enforces 5 MB max per file and 5M characters per pasted primer; keep that limit when touching validation.
 - Pasted primers are validated by `cleanAndValidateDNA(seq, 10)` — IUPAC ambiguity codes accepted, minimum 10 bases; validation messages must stay in sync with that behavior. Primer *files* get the same validation via `validatePrimerFile`.
@@ -84,6 +84,6 @@ Pairing in `batch.js` is conservative, because a wrong pair is worse than a miss
 
 Combined FASTAs hold validated assemblies and single reads. A pair that failed the overlap check appears only in files and folders whose names start with `overlap-not-validated`. A sample whose request got no answer runs last next time, so it cannot hold up the others.
 
-## Reference comparison
+## Reference alignment
 
-`compareToReference` runs entirely in the browser and never changes a result. It compares the FASTA exactly as exported, including manual edits. Rows and differences follow the direction of the reference. Insertions and deletions follow the HGVS 3′ rule. A match must beat chance by the limits at the top of `reference.js`. In a batch, `compareSample` uses the Full merge or the primary calls of a single read, because the High confidence part would hide a change outside the overlap.
+The page calls this **Align to a reference** and reports the identity and the variants. `compareToReference` runs entirely in the browser and never changes a result. It compares the FASTA exactly as exported, including manual edits. Rows and differences follow the direction of the reference. Insertions and deletions follow the HGVS 3′ rule. Substitutions, insertions, and deletions are variants (`isVariant`). Mixed bases and `N` are listed or counted separately and do not change the identity. Every base of a gap does, as in BLAST. A match must beat chance by the limits at the top of `reference.js`. In a batch, `compareSample` uses the Full merge or the primary calls of a single read, because the High confidence part would hide a change outside the overlap.

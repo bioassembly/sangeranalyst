@@ -1,4 +1,4 @@
-// Compare a finished sequence with a user-supplied reference. DOM-free and free
+// Align a finished sequence to a user-supplied reference. DOM-free and free
 // of page state, so it can run once per tab, once per sample, or in a test.
 
 export const MAX_REFERENCE_BASES = 1_000_000;
@@ -349,7 +349,7 @@ function locate(strands, target, length, linear, neededBits) {
 }
 
 /**
- * Compare a finished sequence with a reference from parseReference().
+ * Align a finished sequence to a reference from parseReference().
  *
  * Returns null when the sequence does not match the reference. Spans are zero-based
  * and half-open. A span across the origin of a circular reference ends after its
@@ -415,7 +415,7 @@ export function columnType(wanted, observed) {
 }
 
 function findDifferences({ reference, sequence }, { referenceAt, sequenceAt }) {
-  const differences = [], identity = { matches: 0, compared: 0 };
+  const differences = [], identity = { matches: 0, compared: 0, gaps: 0 };
   let referenceIndex = 0, sequenceIndex = 0;
   for (let column = 0; column < reference.length;) {
     let type = columnType(reference[column], sequence[column]), end = column + 1;
@@ -426,6 +426,7 @@ function findDifferences({ reference, sequence }, { referenceAt, sequenceAt }) {
     const referenceBases = bases(reference), sequenceBases = bases(sequence);
     if (type === 'insertion' && /^N+$/.test(sequenceBases)) type = 'uncalled';
     if (type === 'match' || type === 'substitution') { identity.compared++; identity.matches += Number(type === 'match'); }
+    if (type === 'insertion' || type === 'deletion') identity.gaps += end - column;
     if (type !== 'match' && type !== 'unknown') {
       const [sequenceStart, sequenceEnd] = sequenceBases
         ? sequenceAt(sequenceIndex, sequenceIndex + sequenceBases.length) : sequenceAt(sequenceIndex - 1, sequenceIndex + 1);

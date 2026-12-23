@@ -26,7 +26,7 @@ https://bioassembly.github.io/sangeranalyst
 - **Input chromatograms** — forward/reverse traces appear immediately on file selection or **Try demo data**, with zoom, pan, quality shading and secondary-peak markers. Typical-peak scaling keeps neighboring peaks readable; **Fit all peaks** reveals full heights. Select a marker or choose a peak to inspect its bases and original-signal ratio. Paired traces line up the way the analysis aligns them, and the numbers above each trace count the bases of its own `.ab1` file. **Save image** exports the visible part as a PNG for figures. Traces work without the analysis API. Secondary-peak markers appear after Analyze and refilter locally when trimming or threshold settings change.
 - **Single-read analysis.** Turn on **Single chromatogram**. The read tabs show primary calls and add **With ambiguity codes** when a secondary peak changes a FASTA base. Click a highlighted base to inspect it in the chromatogram. **Primer trimmed read** uses the same display for the bases kept by primers.
 - **Multiple samples.** Turn on **Multiple samples** and add up to 96 samples as files or a folder. Forward and reverse files are paired by name. Review each sample and download all results as one ZIP.
-- **Reference comparison.** Paste or upload a reference below the results to list substitutions, insertions, and deletions. Each difference shows the calls and scores of both reads and opens the chromatograms at that base. In a batch, one reference checks all assembled samples and single reads.
+- **Reference alignment.** Paste or upload a reference below the results to get the identity and a list of variants. Each variant shows whether both reads agree and opens the chromatograms at that base. In a batch, one reference checks all assembled samples and single reads.
 - **Manual read ranges.** Open **Manual trimming** above the chromatograms and slide either blue edge to adjust the kept bases. Drag elsewhere on a trace to pan. **Reset Trimming Regions** restores Mott trimming.
 - **Consensus edits.** Open **Edit consensus bases** below a consensus FASTA. Choose a position to see the calls and scores of both reads, then replace the base or restore the automatic call. Copy, download, and BLAST use the edited FASTA. The analysis report lists the changes alongside the original evidence.
 - **Final read alignment** — consensus tabs bring together the final FASTA, alignment, and exports, with mismatch, gap, mixed-base, and `N` highlighting. Select a conflict or an `N` to open the traces at this base, with the call and score of each read above them.
@@ -144,7 +144,7 @@ Earlier design proposals are recorded in the [results interface plan](docs/UI_IM
 | `summary.tsv` | One row per sample: status, read quality, parts with continuing double peaks, overlap, sequence lengths, conflicts, mixed bases, and warnings. |
 | `high-confidence-consensus.fasta`, `full-merge.fasta`, and similar files | One FASTA per result type, with a record for each sample. |
 | `overlap-not-validated-full-merge.fasta` and similar files | Candidate assemblies that failed the overlap check. The other combined FASTAs leave them out. |
-| `reference-differences.tsv` | Differences from the reference with the calls and scores of both reads, if you added a reference. |
+| `reference-variants.tsv` | The variants of every sample with the calls and scores of both reads, if you added a reference. |
 | `samples/`, `overlap-not-validated/` | The FASTAs and reports of each sample. Pairs that failed the overlap check have their own folder. |
 | `manifest.json` | Settings, primers, input checksums, and software versions. |
 
@@ -152,24 +152,24 @@ Results stay in the open browser tab. Download them before you close it.
 
 ---
 
-## 🧬 Comparing with a Reference
+## 🧬 Aligning to a Reference
 
-Open **Compare with a reference** below the results and paste or upload the sequence you expect, as FASTA, GenBank, or plain DNA. The answer comes first: **No differences**, or how many there are. Each difference then has one row:
+Open **Align to a reference** below the results and paste or upload the sequence you expect, as FASTA, GenBank, or plain DNA. The answer comes first, such as **99.9% identity, 1 variant**. Each variant then has one row:
 
 | Column | Meaning |
 | --- | --- |
-| **Change** | Written from the reference to your sequence, such as `C → T`, `GGT deleted`, or `ACG inserted`. |
-| **Reference position** | Where the change is in the reference. **after 280** lies between bases 280 and 281. |
+| **Variant** | Written from the reference to your sequence, such as `C → T`, `GGT deleted`, or `ACG inserted`. |
+| **Reference position** | Where the variant is in the reference. **after 280** lies between bases 280 and 281. |
 | **Reads** | **Both agree** is the strongest evidence. **Forward only** and **Reverse only** mean that one read covers this place. **Reads differ** and **Not in the reads** deserve a look at the peaks. |
 | **Trace** | **View** opens the chromatograms at this base, with the call and score of each read. |
 
-**Alignment and downloads** holds the full alignment, a table of all differences (`.tsv`), and a text report with the calls and scores of both reads.
+**Alignment and downloads** holds the full alignment, a table of all variants (`.tsv`), and a text report with the calls and scores of both reads.
 
 Good to know:
 
-- The reference stays in your browser, and the comparison never changes a result. It follows the selected tab and your manual edits.
+- The reference stays in your browser, and the alignment never changes a result. It follows the selected tab and your manual edits.
 - Either strand works, and so do circular GenBank maps. A reference can have 20 to 1,000,000 bases.
-- `N` is skipped, and mixed bases are counted separately.
+- Identity counts gaps, as in BLAST. `N` is skipped, and mixed bases are counted separately.
 - In repeats, a missing or extra base is placed as far as possible towards the end of the reference, following the [HGVS 3′ rule](https://hgvs-nomenclature.org/stable/recommendations/general/).
 - In a batch, one reference checks every sample. The list uses the Full merge of a pair and the primary calls of a single read. Pairs that failed the overlap check are left out.
 - Below about 70% identity, the alignment becomes unreliable. A sequence that fits no better than chance is reported as **No match**.
@@ -209,7 +209,7 @@ The earlier milestones are based on the commit history. The `v1.3.0` tag identif
 | `1.1.0` | `c74f0a1` | Interactive chromatograms, peak inspection, and coverage maps. |
 | `1.2.0` | `2682f69` | Assembly evidence, links to original trace bases, prefilled BLAST, and single-site primer matching. |
 | `1.3.0` | `v1.3.0` | Single-read analysis, read FASTAs, manual trimming, consensus edits, and a reset for analysis settings. |
-| Next | | Batch analysis, reference comparison, mixed bases confirmed by both reads, warnings about mixed reads, chromatogram images, and traces aligned like the analysis. |
+| Next | | Batch analysis, reference alignment, mixed bases confirmed by both reads, warnings about mixed reads, chromatogram images, and traces aligned like the analysis. |
 
 ---
 

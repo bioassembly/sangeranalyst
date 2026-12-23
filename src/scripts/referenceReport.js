@@ -1,4 +1,4 @@
-// Text, table, and file output for a reference comparison. Kept DOM-free, like results.js.
+// Text, table, and file output for a reference alignment. Kept DOM-free, like results.js.
 import { columnType } from './reference.js';
 import { differenceEvidence } from './evidence.js';
 import { tsvTable } from './outputs.js';
@@ -8,7 +8,7 @@ const TYPES = {
   substitution: ['Substitution', 'substitutions'], insertion: ['Insertion', 'insertions'], deletion: ['Deletion', 'deletions'],
   mixed: ['Mixed base', 'mixed bases'], uncalled: ['Uncalled', 'uncalled bases'],
 };
-const CONFIRMED = ['substitution', 'insertion', 'deletion'];
+const VARIANTS = ['substitution', 'insertion', 'deletion'];
 const COLUMN_CLASSES = { substitution: 'aln-mismatch', insertion: 'aln-gap', deletion: 'aln-gap', mixed: 'amb', uncalled: 'uncalled' };
 const MARKERS = { match: '|', substitution: '.', mixed: ':' };
 const possibleBases = new Map(baseCodes);
@@ -17,7 +17,8 @@ export const formatNumber = value => value.toLocaleString('en-US');
 const range = (start, end) => start === end ? formatNumber(start) : `${formatNumber(start)}–${formatNumber(end)}`;
 const shorten = bases => bases.length > 12 ? `${bases.slice(0, 10)}… (${formatNumber(bases.length)} bases)` : bases;
 
-export const isConfirmed = difference => CONFIRMED.includes(difference.type);
+/** Mixed and uncalled bases are listed with the differences, but they are not variants. */
+export const isVariant = difference => VARIANTS.includes(difference.type);
 
 /** One difference in words: the change, its kind, and where it is in both sequences. */
 export function describeDifference({ type, reference, observed, referenceStart, referenceEnd, sequenceStart, sequenceEnd }) {
@@ -59,7 +60,7 @@ export function describeSupport(difference, item) {
 }
 
 /** Counts such as "2 substitutions, 1 deletion" for the given kinds, or an empty string. */
-export function countDifferences(differences, types = CONFIRMED) {
+export function countDifferences(differences, types = VARIANTS) {
   return types.map(type => {
     // A run of Ns is one row in the table, but its bases are what count.
     const count = differences.reduce((sum, item) => sum + (item.type !== type ? 0 : type === 'uncalled' ? item.observed.length : 1), 0);
@@ -68,22 +69,23 @@ export function countDifferences(differences, types = CONFIRMED) {
   }).filter(Boolean).join(', ');
 }
 
-/** The outcome in a few words, such as "2 differences and 1 mixed base". */
-export function describeVerdict({ differences }) {
-  const confirmed = differences.filter(isConfirmed).length, mixed = countDifferences(differences, ['mixed']);
-  const found = confirmed ? `${formatNumber(confirmed)} difference${confirmed === 1 ? '' : 's'}` : 'No differences';
-  return mixed ? `${found} ${confirmed ? 'and' : 'but'} ${mixed}` : found;
+/** The outcome in a few words, such as "99.8% identity, 2 variants, 1 mixed base". */
+export function describeVerdict({ differences, identity }) {
+  const variants = differences.filter(isVariant).length;
+  return [`${identityPercent(identity)}% identity`, `${variants ? formatNumber(variants) : 'no'} variant${variants === 1 ? '' : 's'}`,
+    countDifferences(differences, ['mixed'])].filter(Boolean).join(', ');
 }
 
-/** How much was compared, such as "1,089 bases checked, 8 N skipped". */
-export function describeChecked({ differences, identity }) {
+/** How much was aligned, such as "1,089 bases aligned, 8 N skipped". */
+export function describeAligned({ differences, identity }) {
   const uncalled = differences.reduce((sum, { type, observed }) => sum + (type === 'uncalled' ? observed.length : 0), 0);
-  return `${formatNumber(identity.compared)} base${identity.compared === 1 ? '' : 's'} checked${uncalled ? `, ${formatNumber(uncalled)} N skipped` : ''}`;
+  return `${formatNumber(identity.compared)} base${identity.compared === 1 ? '' : 's'} aligned${uncalled ? `, ${formatNumber(uncalled)} N skipped` : ''}`;
 }
 
-/** Percentage of matches. It only reads 100.0 when every compared base matches. */
-export const matchPercent = (matches, compared) => (Math.floor(1000 * matches / compared) / 10).toFixed(1);
-export const formatIdentity = ({ matches, compared }) => `${matchPercent(matches, compared)}%`;
+/** Percentage of matches. It only reads 100 when every position matches. */
+export const matchPercent = (matches, positions) => matches === positions ? '100' : Math.min(100 * matches / positions, 99.9).toFixed(1);
+/** Every base of a gap counts against the identity, as in BLAST and in the read alignments of the page. */
+export const identityPercent = ({ matches, compared, gaps }) => matchPercent(matches, compared + gaps);
 
 /** Where the two sequences align, and whether the sequence reads the other strand. */
 export function describeSpan({ referenceSpan, sequenceSpan, reversed }, reference) {
@@ -103,17 +105,17 @@ function unalignedEnds({ referenceSpan, sequenceSpan, reversed }, reference, seq
   });
 }
 
-/** Number of bases that belong to neither the match nor an overhang past the reference. */
-export function unmatchedBases(comparison, reference, sequenceLength) {
+/** Number of bases that neither align nor run past an end of the reference. */
+export function unalignedBases(comparison, reference, sequenceLength) {
   return unalignedEnds(comparison, reference, sequenceLength).reduce((sum, { first, last, beyond }) => sum + (beyond ? 0 : last - first + 1), 0);
 }
 
-/** Limits of a comparison that the reader should know about. The page leaves out ends beyond the reference. */
+/** Limits of an alignment that the reader should know about. The page leaves out ends beyond the reference. */
 export function comparisonNotes(comparison, reference, sequenceLength, { overhangs = true } = {}) {
   const ends = unalignedEnds(comparison, reference, sequenceLength);
-  const unmatched = ends.filter(({ beyond }) => !beyond).map(({ first, last }) => range(first, last));
+  const unaligned = ends.filter(({ beyond }) => !beyond).map(({ first, last }) => range(first, last));
   return [
-    unmatched.length && `Not matched to the reference: FASTA ${unmatched.join(' and ')}.`,
+    unaligned.length && `Not aligned to the reference: FASTA ${unaligned.join(' and ')}.`,
     ...ends.filter(({ beyond }) => overhangs && beyond).map(({ first, last, beyond }) => `Beyond the ${beyond} of the reference: FASTA ${range(first, last)}.`),
     comparison.repeated && 'Another part of the reference matches almost as well as this one.',
   ].filter(Boolean);
@@ -173,19 +175,19 @@ export function renderDifferenceRows(differences, item = {}) {
   }).join('');
 }
 
-/** Comparison with its differences and alignment as plain text. */
+/** Identity, variants, and alignment as plain text. */
 export function referenceReportText({ comparison, reference, name, sequence, warning, calls }) {
   const { differences, identity } = comparison;
   const other = countDifferences(differences, ['mixed', 'uncalled']);
   return [
-    'SangerAnalyst reference comparison', '',
+    'SangerAnalyst reference alignment', '',
     `Sequence: ${name} (${formatNumber(sequence.length)} bases)`,
     `Reference: ${reference.name} (${formatNumber(reference.sequence.length)} bases${reference.circular ? ', circular' : ''})`,
     `Reference SHA-256: ${reference.hash}`,
     describeSpan(comparison, reference),
-    `Identity: ${formatIdentity(identity)} (${formatNumber(identity.matches)} of ${formatNumber(identity.compared)} compared bases)`,
-    `Differences: ${countDifferences(differences) || 'none'}`,
-    ...(other ? [`Not counted as differences: ${other}`] : []),
+    `Identity: ${identityPercent(identity)}% (${formatNumber(identity.matches)} of ${formatNumber(identity.compared + identity.gaps)} positions${identity.gaps ? ', gaps included' : ''})`,
+    `Variants: ${countDifferences(differences) || 'none'}`,
+    ...(other ? [`Not counted as variants: ${other}`] : []),
     ...(warning ? [`WARNING: ${warning}`] : []), ...comparisonNotes(comparison, reference, sequence.length), '',
     'Positions start at 1. Insertions and deletions in repeats are placed as far as possible towards the end of the reference (HGVS 3′ rule).', '',
     ...differences.map(difference => {

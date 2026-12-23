@@ -88,7 +88,7 @@ const readTabs = [
               <div class="batch-head-actions">
                 <button class="result-btn" id="batchStopBtn" type="button" hidden>Stop</button>
                 <button class="result-btn result-btn-primary" id="batchDownloadBtn" type="button" disabled>Download all (.zip)</button>
-                <button class="result-btn" id="batchReferenceBtn" type="button" disabled>Compare with a reference</button>
+                <button class="result-btn" id="batchReferenceBtn" type="button" disabled>Align to a reference</button>
                 <button class="result-btn" id="batchClearBtn" type="button">Remove all</button>
               </div>
             </div>
@@ -546,23 +546,23 @@ const readTabs = [
         </section>
         <section id="referenceSection" class="reference-section" aria-labelledby="referenceHeading" hidden>
           <details id="referenceDetails">
-            <summary><h4 id="referenceHeading" class="result-title">Compare with a reference</h4></summary>
+            <summary><h4 id="referenceHeading" class="result-title">Align to a reference</h4></summary>
             <form id="referenceForm">
               <label for="referenceText">Reference sequence</label>
               <textarea id="referenceText" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste the sequence you expect (FASTA, GenBank, or plain DNA)"></textarea>
               <div class="reference-actions">
-                <button type="submit" class="result-btn result-btn-primary">Compare</button>
+                <button type="submit" class="result-btn result-btn-primary">Align</button>
                 <label for="referenceFile">or choose a file</label>
                 <input id="referenceFile" type="file" accept=".fasta,.fa,.fna,.fas,.seq,.txt,.gb,.gbk,.ape" />
               </div>
               <p id="referenceError" class="file-err" role="alert" hidden></p>
             </form>
             <div id="referenceLoaded" class="reference-loaded" tabindex="-1" hidden>
-              <p role="status"><strong id="referenceVerdict"></strong><span><b id="referenceName"></b>: <span id="referenceChecked"></span></span></p>
+              <p role="status"><strong id="referenceVerdict"></strong><span><b id="referenceName"></b>: <span id="referenceDetail"></span></span></p>
               <button type="button" class="result-btn" id="changeReference">Change reference</button>
             </div>
             <div id="referenceChoice" class="reference-choice" hidden>
-              <label for="referenceSequence">Compared FASTA</label>
+              <label for="referenceSequence">FASTA to align</label>
               <select id="referenceSequence"></select>
             </div>
             <div id="referenceResult" hidden>
@@ -570,11 +570,11 @@ const readTabs = [
               <div id="referenceDifferences"></div>
               <details id="referenceMore">
                 <summary>Alignment and downloads</summary>
-                <pre id="referenceAlignment" class="alignment-output" aria-label="Alignment with the reference" tabindex="0"></pre>
+                <pre id="referenceAlignment" class="alignment-output" aria-label="Alignment to the reference" tabindex="0"></pre>
                 <div class="alignment-key" aria-label="Reference alignment legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
                 <div class="result-controls">
-                  <button type="button" class="result-btn" id="downloadReferenceTable">Download differences (.tsv)</button>
-                  <button type="button" class="result-btn" id="downloadReferenceText">Download comparison (.txt)</button>
+                  <button type="button" class="result-btn" id="downloadReferenceTable">Download variants (.tsv)</button>
+                  <button type="button" class="result-btn" id="downloadReferenceText">Download alignment (.txt)</button>
                 </div>
               </details>
             </div>
@@ -656,11 +656,11 @@ const readTabs = [
         </details>
         <details class="faq-item">
           <summary>
-            Can I compare my sequence with a reference?
+            Can I align my sequence to a reference?
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Yes — open <strong>Compare with a reference</strong> below your results and paste or upload the sequence you expect. Every difference is listed with a link to its peaks, and one reference can check a whole batch.</p>
+            <p>Yes — open <strong>Align to a reference</strong> below your results and paste or upload the sequence you expect. You get the identity and a list of variants, each with a link to its peaks, and one reference can check a whole batch.</p>
           </div>
         </details>
         <details class="faq-item">

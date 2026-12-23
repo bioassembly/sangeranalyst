@@ -1315,7 +1315,7 @@ pre .amb{
   .batch-sample-actions .trace-btn { flex: 1 1 auto; min-height: 40px; }
 }
 
-/* Reference comparison below the result tabs. */
+/* Reference alignment below the result tabs. */
 .reference-section { margin-top: 20px; padding: 0 20px; border: 1px solid var(--result-line); border-radius: 8px; }
 .reference-section [hidden] { display: none; }
 .reference-section summary { color: var(--result-ink); cursor: pointer; font-size: 13px; }

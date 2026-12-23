@@ -8,7 +8,7 @@ interface Props {
 
 const {
   title = 'SangerAnalyst — Free Online Sanger Sequencing Analysis (.ab1)',
-  description = 'Free online Sanger sequencing analysis: upload .ab1 forward & reverse reads for quality trimming, read merging, heterozygote detection, primer trimming, batch analysis and reference comparison.',
+  description = 'Free online Sanger sequencing analysis: upload .ab1 forward & reverse reads for quality trimming, read merging, heterozygote detection, primer trimming, batch analysis and reference alignment.',
 } = Astro.props;
 
 // Base-path aware helpers: GitHub Pages serves under /sangeranalyst/
@@ -38,7 +38,7 @@ const jsonLd = {
         'Primer and off-target region trimming',
         'Conflict reporting between forward and reverse reads',
         'Batch analysis of up to 96 samples with ZIP export',
-        'Comparison with a FASTA or GenBank reference',
+        'Alignment to a FASTA or GenBank reference',
       ],
     },
     {
@@ -94,10 +94,10 @@ const jsonLd = {
         },
         {
           '@type': 'Question',
-          name: 'Can I compare my sequence with a reference?',
+          name: 'Can I align my sequence to a reference?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes — open Compare with a reference below your results and paste or upload the sequence you expect. Every difference is listed with a link to its peaks, and one reference can check a whole batch.',
+            text: 'Yes — open Align to a reference below your results and paste or upload the sequence you expect. You get the identity and a list of variants, each with a link to its peaks, and one reference can check a whole batch.',
           },
         },
         {

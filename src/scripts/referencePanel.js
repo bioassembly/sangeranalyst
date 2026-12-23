@@ -1,10 +1,10 @@
-// "Compare with a reference" below the result tabs. The reference stays in this
-// page, survives new analyses, and never changes the result it is compared with.
+// "Align to a reference" below the result tabs. The reference stays in this page,
+// survives new analyses, and never changes a result.
 import { readCalls } from './evidence.js';
 import { compareToReference, parseReference } from './reference.js';
 import {
-  comparisonNotes, describeChecked, describeVerdict, referenceDifferencesTsv, referenceReportText,
-  renderDifferenceRows, renderReferenceAlignmentHtml,
+  comparisonNotes, describeAligned, describeVerdict, referenceDifferencesTsv, referenceReportText,
+  renderDifferenceRows, renderReferenceAlignmentHtml, unalignedBases,
 } from './referenceReport.js';
 import { sampleSlug, sha256 } from './runstate.js';
 
@@ -19,8 +19,8 @@ function paragraph(text, className) {
 }
 
 function differenceTable(differences, item) {
-  const caption = 'Differences from the reference';
-  const columns = ['Change', 'Reference position', ...(Object.keys(item.calls ?? {}).length > 1 ? ['Reads'] : []), 'Trace'];
+  const caption = 'Variants';
+  const columns = ['Variant', 'Reference position', ...(Object.keys(item.calls ?? {}).length > 1 ? ['Reads'] : []), 'Trace'];
   return `<div class="peak-table-wrap" role="region" tabindex="0" aria-label="${caption}"><table class="peak-table"><caption>${caption}</caption>
     <thead><tr>${columns.map(name => `<th scope="col">${name}</th>`).join('')}</tr></thead>
     <tbody>${renderDifferenceRows(differences, item)}</tbody></table></div>`;
@@ -65,7 +65,7 @@ export function attachReferencePanel({ inspect, download, onChange }) {
     const comparison = chosen ? compareToReference(chosen.sequence, reference) : null;
     if (!comparison) {
       if (chosen) showVerdict('No match', 'check that this is the right reference');
-      else showVerdict('Nothing to compare', 'this tab has no sequence');
+      else showVerdict('Nothing to align', 'this tab has no sequence');
       return;
     }
     const { result, warning } = selection;
@@ -76,13 +76,13 @@ export function attachReferencePanel({ inspect, download, onChange }) {
   function showVerdict(verdict, detail, matches = false) {
     byId('referenceVerdict').textContent = verdict;
     byId('referenceVerdict').classList.toggle('is-match', matches);
-    byId('referenceChecked').textContent = detail;
+    byId('referenceDetail').textContent = detail;
   }
 
   function render(item) {
     const { comparison, sequence, warning } = item, { differences } = comparison;
     const listed = differences.filter(({ type }) => type !== 'uncalled');
-    showVerdict(describeVerdict(comparison), describeChecked(comparison), !listed.length);
+    showVerdict(describeVerdict(comparison), describeAligned(comparison), !listed.length && !unalignedBases(comparison, reference, sequence.length));
     const notes = comparisonNotes(comparison, reference, sequence.length, { overhangs: false });
     if (comparison.reversed && listed.length) notes.push('Your sequence runs in the opposite direction. Changes are written in the direction of the reference.');
     byId('referenceNotes').replaceChildren(...(warning ? [paragraph(warning, 'server-warn')] : []), ...notes.map(note => paragraph(note, 'small')));
