@@ -933,8 +933,6 @@ pre .amb{
   .trace-wrap canvas{ height: 150px; }
   .trace-legend { grid-template-columns:1fr; }
   .trace-peak-picker select { flex:1 1 180px; }
-  .ab1-row { flex-direction: column; align-items: stretch; }
-  .swap-btn { align-self: center; margin-top: 0; }
 }
 
 /* --- DRAG & DROP + SWAP READS --- */
@@ -964,6 +962,10 @@ pre .amb{
   border-color: var(--accent);
   color: var(--accent);
   background: #eef6ff;
+}
+@media (max-width: 640px) {
+  .ab1-row { flex-direction: column; align-items: stretch; }
+  .swap-btn { align-self: center; transform: rotate(90deg); }
 }
 .drop-hint {
   margin-top: -8px;
