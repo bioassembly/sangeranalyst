@@ -481,31 +481,23 @@ function createReadRenderer(canvas) {
       ctx.restore();
     }
 
-    // 3. Position ruler (1-based: pos 1 sits at col 0, pos 10 at col 9, ...)
+    // 3. Position ruler: one-based .ab1 positions of this read, as in links and reports
     const steps = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
-    const step = view.originalPositions && spacing >= 32 ? 1 : steps.find(s => s * spacing >= 60) || 2000;
+    const step = view.trimOpen && spacing >= 32 ? 1 : steps.find(s => s * spacing >= 60) || 2000;
     ctx.font = '9px monospace';
     ctx.textAlign = 'center';
-    const maxVisPos = Math.ceil(view.col + w * view.colsPerPx) + 1;
-    const drawTick = (pos1, col = pos1 - 1) => {
+    const drawTick = pos => {
+      const col = colOf[read.rawOrderReversed ? read.bases.length - pos : pos - 1];
       const px = (col - view.col) / view.colsPerPx;
       if (px < 0 || px > w) return;
-      const halfLabel = ctx.measureText(String(pos1)).width / 2;
+      const halfLabel = ctx.measureText(String(pos)).width / 2;
       if (px < halfLabel || px > w - halfLabel) return;
       ctx.fillStyle = '#4b5563';
       ctx.fillRect(px - 0.5, 0, 1, 4);
-      ctx.fillText(String(pos1), px, 11);
+      ctx.fillText(String(pos), px, 11);
     };
-    if (view.originalPositions) {
-      const length = read.bases.length;
-      const originalColumn = pos => colOf[read.rawOrderReversed ? length - pos : pos - 1];
-      if (step > 1 && (step - 1) * spacing >= 28) drawTick(1, originalColumn(1));
-      for (let pos = step; pos <= length; pos += step) drawTick(pos, originalColumn(pos));
-    } else {
-      if ((step - 1) * spacing >= 28) drawTick(1);
-      const firstMult = Math.max(step, Math.ceil((view.col + 1) / step) * step);
-      for (let pos1 = firstMult; pos1 <= maxVisPos; pos1 += step) drawTick(pos1);
-    }
+    if (step > 1 && (step - 1) * spacing >= 28) drawTick(1);
+    for (let pos = step; pos <= read.bases.length; pos += step) drawTick(pos);
 
     // 4. Quality strip: colored bar per base, Q number when zoomed in, plus
     //    amber secondary-peak diamond markers above the bar.
@@ -741,15 +733,15 @@ export function attachTraceViewer({
     const readableCols = Math.max(1, Math.floor(width / MIN_QUALITY_SPACING_PX));
     // In the trimming overview, leave room to reach the handles at either end.
     const insetPx = 12;
-    const padding = view.originalPositions
+    const padding = view.trimOpen
       ? Math.max(EDGE_PADDING_COLS, totalCols * insetPx / (width - 2 * insetPx))
       : EDGE_PADDING_COLS;
     const span = Math.max(totalCols + padding * 2, 1);
-    const initialCols = view.originalPositions ? span : Math.min(40, readableCols, span);
+    const initialCols = view.trimOpen ? span : Math.min(40, readableCols, span);
     view.padding = padding;
     view.colsPerPx = initialCols / width;
     view.col = -padding;
-    if (!view.originalPositions && reads.F?.colOf && reads.R?.colOf) {
+    if (!view.trimOpen && reads.F?.colOf && reads.R?.colOf) {
       const windows = [reads.F, reads.R].map(({ colOf, trimWindow: [start, end] }) => [colOf[start], colOf[end - 1]]);
       const overlapStart = Math.max(...windows.map(([start]) => start));
       const overlapEnd = Math.min(...windows.map(([, end]) => end));
@@ -1168,8 +1160,8 @@ export function attachTraceViewer({
     focusPositions,
     clearFocus,
     setTrimMode(open, editable) {
-      if (Boolean(view.originalPositions) === open && Boolean(view.trimEditable) === editable) return;
-      view.originalPositions = open;
+      if (Boolean(view.trimOpen) === open && Boolean(view.trimEditable) === editable) return;
+      view.trimOpen = open;
       view.trimEditable = editable;
       if (!editable) clearTrimDrag();
       draw();

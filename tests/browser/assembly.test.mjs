@@ -214,25 +214,26 @@ test('chromatogram scrollbar reaches the end of the read when zoomed in', () => 
     const clear = CanvasRenderingContext2D.prototype.clearRect;
     const drawText = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.clearRect = function (...args) {
-      if (this.canvas.id === 'traceCanvasR') window.traceStartTick = null;
-      if (this.canvas.id === 'traceCanvasF') window.traceTicks = [];
+      if (this.canvas.id === 'traceCanvasF') Object.assign(window, { traceTicks: [], traceBaseXs: [] });
       return clear.apply(this, args);
     };
     CanvasRenderingContext2D.prototype.fillText = function (value, x, y, ...rest) {
       if (this.canvas.id === 'traceCanvasF' && y === 11 && /^\d+$/.test(value)) window.traceTicks.push(Number(value));
-      if (this.canvas.id === 'traceCanvasR' && y === 11 && String(value) === '1') window.traceStartTick = x;
+      if (/^traceCanvas[FR]$/.test(this.canvas.id) && /^[ACGTN]$/.test(value)) window.traceBaseXs.push(x);
       return drawText.call(this, value, x, y, ...rest);
     };
   });
   await demo(page);
-  assert.ok(await page.evaluate(() => window.traceStartTick > 8), 'The first base needs room inside the viewport.');
+  assert.ok(await page.evaluate(() => Math.min(...window.traceBaseXs) > 8), 'The first base needs room inside the viewport.');
   for (let i = 0; i < 8; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
   await page.locator('#traceScrollBar').evaluate(el => new Promise(resolve => {
     el.addEventListener('scroll', () => requestAnimationFrame(resolve), { once: true });
     el.scrollLeft = el.scrollWidth;
   }));
   const ticks = await page.evaluate(() => window.traceTicks);
-  assert.ok(ticks.some(value => value >= 425), `Expected the end of the 430-column demo alignment; visible ticks: ${ticks}`);
+  const file = await readFile(new URL('../../public/demo/fwd_control.ab1', import.meta.url));
+  const { length } = parseABIF(Uint8Array.from(file).buffer).bases;
+  assert.ok(ticks.some(value => value > length - 5), `Expected the last of ${length} forward bases; visible ticks: ${ticks}`);
 }));
 
 test('traces follow the analysis range, and a validated overlap settles their orientation', () => withPage(async page => {
@@ -700,6 +701,7 @@ test('a mixed base confirmed by both reads has its own FASTA and opens both trac
 test('a warning about continuing double peaks opens the base where they start', () => withPage(async page => {
   const mixed = (first_base, last_base) => ({ mixed_signal: { first_base, last_base, double_peaks: 0.7, indel_size: null } });
   const warning = (range, read) => `WARNING: Double peaks continue through .ab1 bases ${range} of the ${read} read (70% of them).`;
+  await recordTraceRulers(page);
   await assemble(page, {
     ...fixture, warnings: [...fixture.warnings, warning('120–300', 'forward'), warning('90–250', 'reverse')],
     summary: { ...fixture.summary, reads: { forward: mixed(120, 300), reverse: mixed(90, 250) } },
@@ -711,11 +713,16 @@ test('a warning about continuing double peaks opens the base where they start', 
   await page.getByRole('button', { name: 'Show base 120 in the chromatogram' }).click();
   assert.equal(await label.textContent(), 'Forward read: double peaks continue from .ab1 base 120 to 300\nA blue outline marks the first of these bases.');
   assert.match(await page.locator('#traceCanvasF').getAttribute('aria-label'), /selected original read base 120$/);
+  // The ruler counts .ab1 bases like the link, although a paired read rarely starts in the first column.
+  const offCenter = (key, position) => page.locator(`#traceCanvas${key}`).evaluate((canvas, label) =>
+    Math.abs(window.traceRulers[canvas.id][label] - canvas.clientWidth / 2), position);
+  assert.ok(await offCenter('F', 120) < 2);
 
   const button = page.getByRole('button', { name: 'Show base 90 in the chromatogram' });
   await button.click();
   assert.match(await label.textContent(), /^Reverse read: double peaks continue from .ab1 base 90 to 250\n/);
   assert.match(await page.locator('#traceCanvasR').getAttribute('aria-label'), /selected original read base 90$/);
+  assert.ok(await offCenter('R', 90) < 2);
   assert.equal(await page.locator('#traceReview').evaluate(node => node === document.activeElement), true);
   await page.getByRole('button', { name: 'Back to result' }).click();
   assert.equal(await button.evaluate(node => node === document.activeElement), true);
