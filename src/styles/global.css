@@ -1200,7 +1200,7 @@ pre .amb{
 .manual-fields input[type="number"] { width: 100px; }
 .manual-controls .small { margin: 8px 0 0; font-size: 12px; }
 .consensus-editor { margin-bottom: 10px; }
-.trace-review { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 12px; margin-bottom: 14px; border: 1px solid #bfd2ed; border-radius: 6px; background: #edf4ff; }
+.trace-review { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 12px; margin: 14px 0; border: 1px solid #bfd2ed; border-radius: 6px; background: #edf4ff; }
 .trace-review[hidden] { display: none; }
 .trace-review p { margin: 0; color: #26374a; font-size: 13px; line-height: 1.6; flex: 1 1 220px; white-space: pre-line; }
 .trace-review:focus { outline: 2px solid #075bbd; outline-offset: 2px; }
