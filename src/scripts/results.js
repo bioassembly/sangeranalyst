@@ -104,6 +104,17 @@ export function assemblyReadCalls(model, key) {
   return Object.fromEntries(calls);
 }
 
+/**
+ * Where the analysis placed a pair, so the traces can follow it: the orientation, and the .ab1
+ * base numbers of both reads for every column. Null without a validated overlap.
+ */
+export function tracePlacement({ overlapPassed, alignment }) {
+  const calls = overlapPassed && alignment && assemblyReadCalls(alignment, 'consensus_full');
+  if (!calls) return null;
+  const columns = calls.forward.map((call, column) => [call?.position ?? null, calls.reverse[column]?.position ?? null]);
+  return [0, 1].every(side => columns.some(positions => positions[side])) ? { orientation: alignment.orientation, columns } : null;
+}
+
 export function assemblyOutputView(model, key) {
   const { bounds, sequence } = model.views[key];
   if (!bounds) return { alignment: EMPTY_ALIGNMENT, conflicts: { available: false, rows: [] }, uncalled: [] };

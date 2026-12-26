@@ -10,7 +10,7 @@ const CHANNEL_COLORS = { A: '#16a34a', C: '#2563eb', G: '#111827', T: '#dc2626' 
 const QUAL_COLORS = { good: '#16a34a', mid: '#eab308', bad: '#dc2626' };
 const COMPLEMENT = { A: 'T', T: 'A', G: 'C', C: 'G', N: 'N' };
 const MAX_ALIGN_CELLS = 4_000_000;
-// The analysis uses the same scores, so both place a pair alike.
+// The analysis uses the same scores, so the preview rarely differs from its alignment.
 const MATCH = 2, MISMATCH = -2, GAP_OPEN = 8, GAP_EXTEND = 1;
 const MIN_QUALITY_SPACING_PX = 18;
 
@@ -268,13 +268,46 @@ function overlapRows(a, colOfA, b, colOfB) {
   return { reference: row(a, colOfA), sequence: row(b, colOfB) };
 }
 
+// Columns of a whole read from the columns of its bases from `start` on. Beyond them, it continues without gaps.
+const extend = (columns, start, length) => Array.from({ length }, (_, i) => {
+  const at = Math.min(Math.max(i - start, 0), columns.length - 1);
+  return columns[at] + i - start - at;
+});
+
+function onSharedColumns(orientation, F, R) {
+  const first = Math.min(F[0], R[0]);
+  return {
+    orientation, columns: { F: F.map(column => column - first), R: R.map(column => column - first) },
+    totalCols: Math.max(F.at(-1), R.at(-1)) - first + 1,
+  };
+}
+
 /**
- * Place two reads on shared columns like the analysis: align their analysis windows and let
- * the score decide whether the reverse read needs reverse-complementing. Beyond its window,
- * a read continues without gaps. Columns are null when the overlap could be chance. An
- * orientation that the analysis has `validated` needs no further test.
+ * Place two reads like the analysis did. `columns` holds the .ab1 base numbers of both reads for
+ * every column of its alignment. The result has no columns for a reverse read that is only
+ * reversed or only complemented, because the viewer cannot draw it.
  */
-export function placeReads(forward, reverse, windowF, windowR, validated = null) {
+export function followAnalysis(forward, reverse, { orientation, columns }) {
+  if (!['raw', 'revcomp'].includes(orientation)) return { orientation, columns: null };
+  const [F, R] = [forward, reverse].map((bases, side) => {
+    const reversed = side === 1 && orientation === 'revcomp', known = [];
+    let start = null;
+    for (const [column, positions] of columns.entries()) {
+      if (positions[side] === null) continue;
+      const index = reversed ? bases.length - positions[side] : positions[side] - 1;
+      start ??= index;
+      known[index - start] = column;
+    }
+    return extend(known, start, bases.length);
+  });
+  return onSharedColumns(orientation, F, R);
+}
+
+/**
+ * Preview how two reads overlap: align their analysis windows and let the score decide whether
+ * the reverse read needs reverse-complementing. Columns are null when the overlap could be chance.
+ */
+export function placeReads(forward, reverse, windowF, windowR) {
   const size = reverse.length, analyzed = forward.slice(...windowF);
   const candidates = [true, false].map(reversed => {
     const start = reversed ? size - windowR[1] : windowR[0];
@@ -283,21 +316,10 @@ export function placeReads(forward, reverse, windowF, windowR, validated = null)
   });
   if (candidates.some(({ aligned }) => !aligned)) return { orientation: 'too_long', columns: null };
   const match = candidates.sort((x, y) => y.aligned.score - x.aligned.score)
-    .find(({ reversed, bases, aligned }) => validated ? validated === (reversed ? 'revcomp' : 'raw')
-      : beatsChance(overlapRows(analyzed, aligned.colOfA, bases, aligned.colOfB), 2 * analyzed.length * bases.length));
-  if (!match) return { orientation: validated ?? 'no_overlap', columns: null };
-
-  const extend = (columns, start, length) => Array.from({ length }, (_, i) => {
-    const at = Math.min(Math.max(i - start, 0), columns.length - 1);
-    return columns[at] + i - start - at;
-  });
-  const F = extend(match.aligned.colOfA, windowF[0], forward.length), R = extend(match.aligned.colOfB, match.start, size);
-  const first = Math.min(F[0], R[0]);
-  return {
-    orientation: match.reversed ? 'revcomp' : 'raw',
-    columns: { F: F.map(column => column - first), R: R.map(column => column - first) },
-    totalCols: Math.max(F.at(-1), R.at(-1)) - first + 1,
-  };
+    .find(({ bases, aligned }) => beatsChance(overlapRows(analyzed, aligned.colOfA, bases, aligned.colOfB), 2 * analyzed.length * bases.length));
+  if (!match) return { orientation: 'no_overlap', columns: null };
+  return onSharedColumns(match.reversed ? 'revcomp' : 'raw',
+    extend(match.aligned.colOfA, windowF[0], forward.length), extend(match.aligned.colOfB, match.start, size));
 }
 
 // Piecewise-linear sample<->column mapping through per-base anchors.
@@ -894,7 +916,7 @@ export function attachTraceViewer({
   }
 
   // Put the reads on shared columns and in the orientation in which they are shown.
-  function arrangeReads(validated) {
+  function arrangeReads(analyzed) {
     const fwd = cloneRawRead(rawReads.F), rev = cloneRawRead(rawReads.R);
     reads = { F: fwd, R: rev };
     orientation = 'single';
@@ -903,7 +925,7 @@ export function attachTraceViewer({
     if (fwd && rev) {
       const windows = [analysisWindow('F'), analysisWindow('R')];
       placedWindows = windows.join();
-      const placed = placeReads(fwd.bases, rev.bases, ...windows, validated);
+      const placed = analyzed ? followAnalysis(fwd.bases, rev.bases, analyzed) : placeReads(fwd.bases, rev.bases, ...windows);
       ({ orientation } = placed);
       if (placed.columns) {
         fwd.colOf = placed.columns.F;
@@ -928,16 +950,15 @@ export function attachTraceViewer({
     if (scaleNote) scaleNote.hidden = !(fHasOutliers || rHasOutliers);
   }
 
-  // Place a pair again when its analysis windows changed, or when a result `validated` its
-  // overlap in another orientation. The zoom and the forward bases in view stay.
-  function alignReads(validated = null) {
+  // Place a pair again when its analysis windows changed, or as in the result `analyzed`. The
+  // zoom and the forward bases in view stay.
+  function alignReads(analyzed = null) {
     const paired = rawReads.F && rawReads.R;
-    const unchanged = paired && placedWindows === [analysisWindow('F'), analysisWindow('R')].join() && (!validated || validated === orientation);
-    if (paired && !unchanged) {
+    if (paired && (analyzed || placedWindows !== [analysisWindow('F'), analysisWindow('R')].join())) {
       const center = renderers.F.baseAtColumn(view.col + activeWidth() * view.colsPerPx / 2);
       const column = () => reads.F.colOf?.[center] ?? center;
       const before = column();
-      arrangeReads(validated);
+      arrangeReads(analyzed);
       view.col += column() - before;
       clampView();
       draw();

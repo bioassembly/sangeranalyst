@@ -19,7 +19,7 @@ import { attachBatchPanel } from './batchPanel.js';
 import { readCalls, readFastaWindow } from './evidence.js';
 import { describeEvidence } from './referenceReport.js';
 import { attachReferencePanel } from './referencePanel.js';
-import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings, mixedSignalOf } from './results.js';
+import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, tracePlacement, extractReadAlignment, extractPrimerReadAlignment, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, renderReadFastaLegend, outputConflictSites, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, renderReadPrimerAlignmentHtml, renderReadCoverageHtml, primerTrimRepeatsFullMerge, primerTrimNotice, displayAnalysisWarnings, mixedSignalOf } from './results.js';
 
 const runState = createRunState();
 let busy = false;
@@ -429,9 +429,9 @@ function showPlacement({ orientation }) {
 }
 
 // Changed analysis windows can change how a pair overlaps. A result with a validated overlap
-// also settles the orientation.
+// brings its own alignment, and the traces follow it.
 function alignTraces(result = null) {
-  showPlacement(traceViewer.alignReads(result?.overlapPassed ? result.orientation : null));
+  showPlacement(traceViewer.alignReads(result && tracePlacement(result)));
 }
 
 async function validateAb1Field(input, triggerRefresh = true) {
@@ -1561,6 +1561,7 @@ batchPanel = attachBatchPanel({
   // The inputs match the shown result again, so its exports are valid again.
   restoreResult() {
     runState.restore();
+    alignTraces(runState.result);
     resultsBox.dataset.stale = 'false';
     document.getElementById('staleResultNotice').hidden = true;
     setResultActions(true);

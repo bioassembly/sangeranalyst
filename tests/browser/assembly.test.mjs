@@ -236,8 +236,26 @@ test('chromatogram scrollbar reaches the end of the read when zoomed in', () => 
   assert.ok(ticks.some(value => value > length - 5), `Expected the last of ${length} forward bases; visible ticks: ${ticks}`);
 }));
 
-test('traces follow the analysis range, and a validated overlap settles their orientation', () => withPage(async page => {
+test('traces follow the analysis range, and the alignment of the analysis once it is known', () => withPage(async page => {
   const label = () => page.locator('#traceLabelR').textContent(), warned = () => page.locator('#traceWarn').isVisible();
+  // Keep the base letters of each trace with their place on the canvas.
+  await page.addInitScript(() => {
+    const { clearRect, fillText } = CanvasRenderingContext2D.prototype;
+    window.baseLetters = {};
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      window.baseLetters[this.canvas.id] = [];
+      return clearRect.apply(this, args);
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+      if (y === this.canvas.clientHeight - 20) window.baseLetters[this.canvas.id].push([Math.round(x), text]);
+      return fillText.call(this, text, x, y, ...rest);
+    };
+  });
+  const shownRows = () => page.evaluate(() => {
+    const letters = ['traceCanvasF', 'traceCanvasR'].map(id => new Map(window.baseLetters[id]));
+    const places = [...new Set(letters.flatMap(read => [...read.keys()]))].sort((a, b) => a - b);
+    return letters.map(read => places.map(x => read.get(x) ?? '-').join(''));
+  });
   await demo(page);
   assert.deepEqual([await label(), await warned()], ['Reverse (reverse-complemented)', false]);
   await page.getByText('Manual trimming', { exact: true }).click();
@@ -249,14 +267,22 @@ test('traces follow the analysis range, and a validated overlap settles their or
   await forward.getByLabel('Last base').press('Enter');
   assert.deepEqual([await label(), await warned()], ['Reverse', true]);
 
-  // The analysis accepted this overlap, so the page must not say the opposite.
+  // The analysis accepted this overlap, so the page must not say the opposite. Its alignment has
+  // a gap in the forward read, and the traces show it at the same place.
+  const recorded = JSON.parse(await readFile(new URL('../fixtures/demo-analysis.json', import.meta.url), 'utf8'));
+  const { forward: row, reverse } = recorded.summary.alignment, start = row.search(/[^-]/), end = start + 21;
+  assert.equal(row.slice(start, end).replaceAll('-', '').length, 20);
   await page.route(api, route => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: {
-    ...fixture, analysis: { ...fixture.analysis, parameters: { trimF: '1:20' } },
-    summary: { ...fixture.summary, trim_f: [0, 20, 399], trim_r: [7, 397, 397], overlap_passed: true, orientation: 'revcomp' },
+    ...recorded, analysis: { ...fixture.analysis, parameters: { trimF: '1:20' } },
+    summary: { ...recorded.summary, trim_f: [0, 20, 399], alignment: { ...recorded.summary.alignment, forward: row.slice(0, end).padEnd(row.length, '-') } },
   } }));
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await status(page, 'Analysis complete.');
   assert.deepEqual([await label(), await warned()], ['Reverse (reverse-complemented)', false]);
+  const [shownF, shownR] = await shownRows(), kept = [start + 2, end]; // The first base can be out of view.
+  const at = shownF.indexOf(row.slice(...kept));
+  assert.ok(at >= 0, shownF);
+  assert.equal(shownR.slice(at, at + 19), reverse.slice(...kept));
   await page.getByRole('button', { name: 'Reset Trimming Regions' }).click();
   assert.deepEqual([await label(), await warned()], ['Reverse (reverse-complemented)', false]);
 }));

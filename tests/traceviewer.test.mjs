@@ -9,12 +9,14 @@ import {
   revcomp,
   alignColumns,
   placeReads,
+  followAnalysis,
   computeMottTrimWindow,
   filterSecondaryPeaks,
   attachTraceViewer,
   resolveTracePosition,
   calculateTraceScale,
 } from '../src/scripts/traceviewer.js';
+import { readAssemblyAlignment, tracePlacement } from '../src/scripts/results.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEMO_DIR = path.resolve(__dirname, '../public/demo');
@@ -244,15 +246,45 @@ test('placeReads finds short overlaps in both orientations and rejects unrelated
     }
     const unrelated = randomBases(700, 23, letters);
     assert.deepEqual(placeReads(forward, unrelated, [0, 700], [0, 700]), { orientation: 'no_overlap', columns: null });
-    // An overlap that the analysis validated is not judged again. Only two orientations can be drawn.
-    const trusted = placeReads(forward, unrelated, [0, 700], [0, 700], 'raw');
-    assert.deepEqual([trusted.orientation, trusted.columns.R.length], ['raw', 700]);
-    assert.deepEqual(placeReads(forward, unrelated, [0, 700], [0, 700], 'complement'), { orientation: 'complement', columns: null });
   }
   // Uncalled bases can line up two reads whose called bases hardly ever agree.
   const [ac, gt] = ['AC', 'GT'].map((letters, i) => `ACGTTGCAAGCTC${randomBases(320, 3 + i, letters).replace(/./g, 'NN$&')}`);
   assert.deepEqual(placeReads(ac, revcomp(gt), [0, ac.length], [0, gt.length]), { orientation: 'no_overlap', columns: null });
   assert.deepEqual(placeReads('ACGT', '', [0, 4], [0, 0]), { orientation: 'too_long', columns: null });
+});
+
+test('after the analysis, the traces stand on the columns of its alignment', () => {
+  const { summary, outputs } = JSON.parse(fs.readFileSync(new URL('./fixtures/demo-analysis.json', import.meta.url), 'utf8'));
+  const [forward, reverse] = ['fwd_control.ab1', 'rev_control.ab1'].map(name => {
+    const file = fs.readFileSync(path.join(DEMO_DIR, name));
+    return parseABIF(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)).bases;
+  });
+  const alignment = readAssemblyAlignment(summary, outputs), { trim_f: [startF, endF], trim_r: [startR, endR] } = summary;
+  // Read the rows back from the columns, without the bases outside the analysis windows.
+  const rowsOf = (orientation, model = alignment) => {
+    const oriented = orientation === 'revcomp' ? revcomp(reverse) : reverse;
+    const windowR = orientation === 'revcomp' ? [reverse.length - endR, reverse.length - startR] : [startR, endR];
+    const { columns } = followAnalysis(forward, reverse, tracePlacement({ overlapPassed: true, alignment: { ...model, orientation } }));
+    const origin = Math.min(columns.F[startF], columns.R[windowR[0]]);
+    return [[forward, columns.F, [startF, endF]], [oriented, columns.R, windowR]].map(([bases, at, [start, end]]) => {
+      const row = Array(model.full.length).fill('-');
+      for (let i = start; i < end; i++) row[at[i] - origin] = bases[i];
+      return row.join('');
+    });
+  };
+  assert.equal(summary.orientation, 'revcomp');
+  assert.deepEqual(rowsOf('revcomp'), [alignment.forward, alignment.reverse]);
+  // A gap that the browser would place elsewhere stays where the analysis put it.
+  const gap = alignment.reverse.indexOf('-', 100);
+  const moved = { ...alignment, reverse: `${alignment.reverse.slice(0, gap - 30)}-${alignment.reverse.slice(gap - 30, gap)}${alignment.reverse.slice(gap + 1)}` };
+  assert.notEqual(moved.reverse, alignment.reverse);
+  assert.deepEqual(rowsOf('revcomp', moved), [moved.forward, moved.reverse]);
+
+  // Only two orientations can be drawn, and only a validated overlap counts.
+  assert.deepEqual(followAnalysis(forward, reverse, tracePlacement({ overlapPassed: true, alignment: { ...alignment, orientation: 'reverse' } })), { orientation: 'reverse', columns: null });
+  for (const unusable of [{ overlapPassed: false, alignment }, { overlapPassed: true, alignment: null }, { overlapPassed: true, alignment: { ...alignment, trim_f: null } }]) {
+    assert.equal(tracePlacement(unusable), null);
+  }
 });
 
 test('alignColumns aligns semi-global overlap and attachTraceViewer handles Reverse-only preview', () => {
