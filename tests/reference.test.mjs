@@ -135,6 +135,43 @@ test('equivalent insertions and deletions follow the HGVS 3′ rule', () => {
   }
 });
 
+test('changes side by side are one variant on both strands', () => {
+  const { dna, int, pick } = random(27), left = `${dna(80)}CA`, right = `TG${dna(80)}`;
+  const variants = (wanted, observed, flip = bases => bases) => {
+    const reference = left + wanted + right, comparison = compare(flip(left + observed + right), reference);
+    assert.equal(rebuild(reference, comparison), left + observed + right);
+    return comparison.differences;
+  };
+  for (const flip of [bases => bases, reverseComplement]) {
+    assert.deepEqual(variants('GCT', 'AAA', flip).map(summary), [['mnv', 83, 85, 'GCT', 'AAA']], 'a replaced codon');
+    assert.deepEqual(variants('GCT', 'ACA', flip).map(summary), [['substitution', 83, 83, 'G', 'A'], ['substitution', 85, 85, 'T', 'A']], 'a match in between');
+    assert.deepEqual(variants('GG', 'C', flip).map(summary), [['indel', 83, 84, 'GG', 'C']]);
+    assert.deepEqual(variants('G', 'CCC', flip).map(summary), [['indel', 83, 83, 'G', 'CCC']]);
+    assert.deepEqual(variants('GNG', 'CNC', flip).map(({ type }) => type), ['substitution', 'uncalled', 'substitution'], 'an N is no change');
+    const [joined] = variants('GG', 'C', flip), size = left.length + 1 + right.length;
+    assert.deepEqual([joined.sequenceStart, joined.sequenceEnd], flip === reverseComplement ? [size - 82, size - 82] : [83, 83]);
+    assert.deepEqual(joined.parts.map(({ type }) => type).sort(), ['deletion', 'substitution']);
+  }
+  // Two variants never touch, and together with the reference they always give the sequence.
+  const places = { substitution: 0, mnv: 0, indel: 0, insertion: 0, deletion: 0 };
+  for (let round = 0; round < 300; round++) {
+    const reference = left + dna(12, pick(['ACGT', 'AC'])) + right, at = 82 + int(8), removed = int(5);
+    const sequence = reference.slice(0, at) + dna(int(5)) + reference.slice(at + removed);
+    const comparison = compare(sequence, reference);
+    assert.equal(rebuild(reference, comparison), sequence);
+    let previous = 0;
+    for (const { type, reference: wanted, observed, referenceStart, referenceEnd, parts } of comparison.differences) {
+      const [first, last] = wanted ? [referenceStart, referenceEnd] : [referenceEnd, referenceStart];
+      assert.ok(first > previous + 1, 'at least one matching base in between');
+      previous = last;
+      places[type]++;
+      assert.equal(type, !observed ? 'deletion' : !wanted ? 'insertion' : wanted.length !== observed.length ? 'indel' : wanted.length > 1 ? 'mnv' : 'substitution');
+      if (parts) assert.deepEqual(['reference', 'observed'].map(row => parts.map(part => part[row]).join('')), [wanted, observed]);
+    }
+  }
+  assert.ok(Object.values(places).every(count => count > 15), JSON.stringify(places));
+});
+
 test('simulated edits are recovered exactly on both strands and across a circular origin', () => {
   const { next, int, pick, dna } = random(20261223);
   let events = 0, acrossOrigin = 0;

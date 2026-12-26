@@ -320,6 +320,7 @@ test('result facts describe the exported sequence, including manual edits', () =
 test('spreadsheet cells cannot start a formula or shift columns', () => {
   const tsvCell = value => tsvTable([[value]]).replace(/\n$/, '');
   assert.equal(tsvCell('=HYPERLINK("x")'), '\'=HYPERLINK("x")');
+  assert.deepEqual(['-', '+', '-1', '+A1', '='].map(tsvCell), ['-', '+', "'-1", "'+A1", "'="]);
   for (const text of ['+1', '-F.ab1', '@cmd', '\t=1', '"=1+1"', '"S1']) assert.match(tsvCell(text), /^'/);
   assert.equal(tsvCell('a\tb\r\nc'), 'a b c');
   assert.deepEqual([tsvCell(undefined), tsvCell(null), tsvCell(0)], ['', '', '0']);
@@ -440,8 +441,8 @@ test('the summary compares every finished sample with one reference and reports 
   assert.deepEqual(['forward_or_single_kept_bases', 'forward_or_single_mean_phred', 'reverse_kept_bases', 'reverse_mean_phred',
     'overlap_compared_bases', 'overlap_identity_percent'].map(name => column(name)[0]), ['700', '48.2', '650', '40', '300', '99.7']);
   assert.deepEqual(contents.get('reference-variants.tsv').split('\n').slice(1), [
-    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t7\t7\tG\tC\t1\t1\t\t\t\t\t\t',
-    'Changed full-merge edited\tInsert 1\tabc\tsame\tsubstitution\t27\t27\tT\tC\t21\t21\t\t\t\t\t\t', '',
+    'Changed full-merge edited\tSNV\t7\t7\tG\tC\t\t\t\t\t\t1\t1\t+\tInsert 1',
+    'Changed full-merge edited\tSNV\t27\t27\tT\tC\t\t\t\t\t\t21\t21\t+\tInsert 1', '',
   ]);
   assert.deepEqual(JSON.parse(contents.get('manifest.json')).reference, { name: 'Insert 1', bases: 57, circular: false, sha256: 'abc' });
   assert.equal(byPath(batchFiles(samples)).has('reference-variants.tsv'), false);

@@ -4,28 +4,43 @@ import { differenceEvidence } from './evidence.js';
 import { tsvTable } from './outputs.js';
 import { baseCodes } from './sequtils.js';
 
+// Names for one row, and for a count of one or more.
 const TYPES = {
-  substitution: ['Substitution', 'substitutions'], insertion: ['Insertion', 'insertions'], deletion: ['Deletion', 'deletions'],
-  mixed: ['Mixed base', 'mixed bases'], uncalled: ['Uncalled', 'uncalled bases'],
+  substitution: ['SNV', 'SNV', 'SNVs'], mnv: ['MNV', 'MNV', 'MNVs'], insertion: ['Insertion', 'insertion', 'insertions'],
+  deletion: ['Deletion', 'deletion', 'deletions'], indel: ['Indel', 'indel', 'indels'],
+  mixed: ['Mixed base', 'mixed base', 'mixed bases'], uncalled: ['Uncalled', 'uncalled base', 'uncalled bases'],
 };
-const VARIANTS = ['substitution', 'insertion', 'deletion'];
+const FULL_NAMES = { substitution: 'Single nucleotide variant', mnv: 'Multi-nucleotide variant' };
+const VARIANTS = ['substitution', 'mnv', 'insertion', 'deletion', 'indel'];
 const COLUMN_CLASSES = { substitution: 'aln-mismatch', insertion: 'aln-gap', deletion: 'aln-gap', mixed: 'amb', uncalled: 'uncalled' };
 const MARKERS = { match: '|', substitution: '.', mixed: ':' };
 const possibleBases = new Map(baseCodes);
 
 export const formatNumber = value => value.toLocaleString('en-US');
 const range = (start, end) => start === end ? formatNumber(start) : `${formatNumber(start)}–${formatNumber(end)}`;
-const shorten = bases => bases.length > 12 ? `${bases.slice(0, 10)}… (${formatNumber(bases.length)} bases)` : bases;
+const MAX_BASES = 12; // Longer sequences are cut. The alignment and the table file have all of them.
+
+// Bases as they fit into a table, with their number if they are cut or if it is asked for.
+function shorten(bases, { mark = shown => shown, size = false } = {}) {
+  const cut = bases.length > MAX_BASES;
+  return `${mark(cut ? `${bases.slice(0, MAX_BASES - 2)}…` : bases)}${cut || size ? ` (${formatNumber(bases.length)} bp)` : ''}`;
+}
 
 /** Mixed and uncalled bases are listed with the differences, but they are not variants. */
 export const isVariant = difference => VARIANTS.includes(difference.type);
 
-/** One difference in words: the change, its kind, and where it is in both sequences. */
-export function describeDifference({ type, reference, observed, referenceStart, referenceEnd, sequenceStart, sequenceEnd }) {
-  const change = !observed ? `${shorten(reference)} deleted` : !reference ? `${shorten(observed)} inserted`
-    : `${shorten(reference)} → ${shorten(observed)}${type === 'mixed' ? ` (${possibleBases.get(observed)})` : ''}`;
+// The inserted or deleted bases, or the reference bases and what replaces them.
+function describeBases({ type, reference, observed }, mark) {
+  if (!reference || !observed) return shorten(reference || observed, { mark, size: true });
+  const possible = type !== 'uncalled' && possibleBases.get(observed);
+  return `${shorten(reference, { mark })} → ${shorten(observed, { mark })}${possible ? ` (${possible})` : ''}`;
+}
+
+/** One difference in words: its kind, its bases, and where it is in both sequences. */
+export function describeDifference(difference) {
+  const { type, reference, observed, referenceStart, referenceEnd, sequenceStart, sequenceEnd } = difference;
   return {
-    change, kind: TYPES[type][0],
+    kind: TYPES[type][0], bases: describeBases(difference),
     referencePlace: reference ? range(referenceStart, referenceEnd) : `after ${formatNumber(referenceStart)}`,
     sequencePlace: observed ? range(sequenceStart, sequenceEnd) : `after ${formatNumber(sequenceStart)}`,
   };
@@ -59,13 +74,13 @@ export function describeSupport(difference, item) {
   return { text: bases === other[1].bases ? 'Both agree' : 'Reads differ' };
 }
 
-/** Counts such as "2 substitutions, 1 deletion" for the given kinds, or an empty string. */
+/** Counts such as "2 SNVs, 1 deletion" for the given kinds, or an empty string. */
 export function countDifferences(differences, types = VARIANTS) {
   return types.map(type => {
     // A run of Ns is one row in the table, but its bases are what count.
     const count = differences.reduce((sum, item) => sum + (item.type !== type ? 0 : type === 'uncalled' ? item.observed.length : 1), 0);
-    const [one, many] = TYPES[type];
-    return count && `${formatNumber(count)} ${count === 1 ? many.replace(/s$/, '') : many}`;
+    const [, one, many] = TYPES[type];
+    return count && `${formatNumber(count)} ${count === 1 ? one : many}`;
   }).filter(Boolean).join(', ');
 }
 
@@ -168,10 +183,12 @@ export function renderReferenceAlignmentHtml(comparison, reference) {
 /** Table rows with a button per difference. With two reads, each row says whether they agree. */
 export function renderDifferenceRows(differences, item = {}) {
   return differences.map(difference => {
-    const { change, referencePlace } = describeDifference(difference), support = describeSupport(difference, item);
+    const { kind, bases, referencePlace } = describeDifference(difference), support = describeSupport(difference, item);
     const reads = support ? `<td>${support.doubtful ? `<mark class="aln-mismatch">${support.text}</mark>` : support.text}</td>` : '';
-    return `<tr><th scope="row">${change}</th><td>${referencePlace}</td>${reads}`
-      + `<td><button type="button" class="result-btn" data-sequence-position="${difference.sequenceStart}" aria-label="View ${change}, reference ${referencePlace}, in the chromatograms">View ↑</button></td></tr>`;
+    const fullName = FULL_NAMES[difference.type], name = fullName ? `<abbr title="${fullName}">${kind}</abbr>` : kind;
+    const sequence = describeBases(difference, shown => `<code>${shown}</code>`).replaceAll(' bp', '&nbsp;bp');
+    return `<tr><th scope="row">${name}</th><td>${sequence}</td><td>${referencePlace}</td>${reads}`
+      + `<td><button type="button" class="result-btn" data-sequence-position="${difference.sequenceStart}" aria-label="View ${kind} ${bases}, reference ${referencePlace}, in the chromatograms">View<span> ↑</span></button></td></tr>`;
   }).join('');
 }
 
@@ -191,8 +208,8 @@ export function referenceReportText({ comparison, reference, name, sequence, war
     ...(warning ? [`WARNING: ${warning}`] : []), ...comparisonNotes(comparison, reference, sequence.length), '',
     'Positions start at 1. Insertions and deletions in repeats are placed as far as possible towards the end of the reference (HGVS 3′ rule).', '',
     ...differences.map(difference => {
-      const { change, kind, referencePlace, sequencePlace } = describeDifference(difference);
-      return [`${kind}: ${change}, reference ${referencePlace}, FASTA ${sequencePlace}`,
+      const { kind, bases, referencePlace, sequencePlace } = describeDifference(difference);
+      return [`${kind}: ${bases}, reference ${referencePlace}, FASTA ${sequencePlace}`,
         ...evidenceOf(difference, { calls, comparison }).map(([read, evidence], i, { length }) =>
           `${length > 1 ? `${read} ` : ''}read: ${describeEvidence(evidence)}`)].join('; ');
     }),
@@ -203,19 +220,28 @@ export function referenceReportText({ comparison, reference, name, sequence, war
   ].join('\n');
 }
 
-/** Differences of one or more comparisons as one table. The cells of a read stay empty if its calls are unknown. */
+// Bases that one read has, "-" where it has none, and empty if its calls are unknown.
+function readCell(evidence) {
+  if (!evidence) return evidence === null ? 'not covered' : '';
+  const { bases, partly } = evidence;
+  if (partly) return bases ? `${bases} (partly covered)` : 'partly covered';
+  return bases || '-';
+}
+
+/**
+ * Differences of one or more comparisons as one table. `ref` and `alt` have the direction of the
+ * reference and hold "-" for no bases. `start` and `end` are reference positions, and an insertion
+ * lies between them. A single read fills the forward columns.
+ */
 export function referenceDifferencesTsv(entries) {
-  const header = ['sequence', 'reference', 'reference_sha256', 'strand', 'type', 'reference_start', 'reference_end',
-    'reference_bases', 'sequence_bases', 'sequence_start', 'sequence_end',
-    'forward_or_single_read_coverage', 'forward_or_single_read_bases', 'forward_or_single_read_lowest_phred',
-    'reverse_read_coverage', 'reverse_read_bases', 'reverse_read_lowest_phred'];
+  const header = ['sample', 'type', 'start', 'end', 'ref', 'alt', 'reads', 'fwd_base', 'fwd_phred', 'rev_base', 'rev_phred',
+    'fasta_start', 'fasta_end', 'strand', 'reference'];
   const rows = entries.flatMap(({ name, reference, comparison, calls }) => comparison.differences.map(difference => {
     const { forward, reverse } = Object.fromEntries(evidenceOf(difference, { calls, comparison }));
     return [
-      name, reference.name, reference.hash, comparison.reversed ? 'opposite' : 'same', difference.type, difference.referenceStart, difference.referenceEnd,
-      difference.reference, difference.observed, difference.sequenceStart, difference.sequenceEnd,
-      ...[forward, reverse].flatMap(evidence => !evidence ? [evidence === null ? 'none' : '', '', '']
-        : [evidence.partly ? 'part' : 'full', evidence.bases || (evidence.partly ? '' : 'no base'), evidence.phred]),
+      name, TYPES[difference.type][0], difference.referenceStart, difference.referenceEnd, difference.reference || '-', difference.observed || '-',
+      describeSupport(difference, { calls, comparison })?.text, readCell(forward), forward?.phred, readCell(reverse), reverse?.phred,
+      difference.sequenceStart, difference.sequenceEnd, comparison.reversed ? '-' : '+', reference.name,
     ];
   }));
   return tsvTable([header, ...rows]);

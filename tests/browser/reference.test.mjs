@@ -35,9 +35,9 @@ async function align(page, text) {
   await page.getByLabel('Reference sequence').fill(text);
   await page.getByRole('button', { name: 'Align', exact: true }).click();
 }
-// Every cell but the button: the change, its place in the reference, and what the reads say.
+// Every cell but the button: the kind, the bases, the place in the reference, and what the reads say.
 const rows = page => page.locator('#referenceDifferences tbody tr').evaluateAll(items =>
-  items.map(row => [...row.cells].slice(0, -1).map(cell => cell.textContent)));
+  items.map(row => [...row.cells].slice(0, -1).map(cell => cell.textContent.replaceAll('\u00a0', ' '))));
 const fastaBases = page => page.locator('#referenceDifferences button').evaluateAll(buttons => buttons.map(button => Number(button.dataset.sequencePosition)));
 const outcome = async page => [await page.locator('#referenceVerdict').textContent(), await page.locator('#referenceDetail').textContent()];
 const openTab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
@@ -57,9 +57,9 @@ test('a pasted reference lists each variant, opens its trace, and exports the al
   assert.equal(await page.locator('#referenceSection img').count(), 0);
   assert.deepEqual(await outcome(page), ['97.6% identity, 3 variants', '360 bases aligned']);
   assert.deepEqual(await rows(page), [
-    [`${other(strict[100])} → ${strict[100]}`, '301', 'Both agree'],
-    ['GGG inserted', 'after 401', 'Both agree'],
-    ['GATTC deleted', '478–482', 'Both agree'],
+    ['SNV', `${other(strict[100])} → ${strict[100]}`, '301', 'Both agree'],
+    ['Insertion', 'GGG (3 bp)', 'after 401', 'Both agree'],
+    ['Deletion', 'GATTC (5 bp)', '478–482', 'Both agree'],
   ]);
   assert.deepEqual(await fastaBases(page), [101, 202, 280]);
   assert.equal(await page.locator('#referenceNotes').textContent(), '');
@@ -81,22 +81,20 @@ test('a pasted reference lists each variant, opens its trace, and exports the al
   await page.getByRole('button', { name: 'Back to result ↓' }).click();
   assert.equal(await view.evaluate(button => button === document.activeElement), true);
 
-  const hash = createHash('sha256').update(reference).digest('hex');
+  const hash = createHash('sha256').update(reference).digest('hex'), wanted = other(strict[100]), called = strict[100];
   const table = await exportAs(page, 'Download variants (.tsv)');
   assert.equal(table.name, 'SangerAnalyst-fwd_control-high-confidence-consensus-vs-_SUM_1_img_src_x_onerror_alert_1_.tsv');
   const [header, first, ...rest] = table.content.trimEnd().split('\n').map(line => line.split('\t'));
   assert.deepEqual(Object.fromEntries(header.map((name, i) => [name, first[i]])), {
-    sequence: 'SangerAnalyst-fwd_control-high-confidence-consensus', reference: "'=SUM(1) <img src=x onerror=alert(1)>", reference_sha256: hash,
-    strand: 'same', type: 'substitution', reference_start: '301', reference_end: '301', reference_bases: other(strict[100]), sequence_bases: strict[100],
-    sequence_start: '101', sequence_end: '101',
-    forward_or_single_read_coverage: 'full', forward_or_single_read_bases: strict[100], forward_or_single_read_lowest_phred: String(scores[0]),
-    reverse_read_coverage: 'full', reverse_read_bases: strict[100], reverse_read_lowest_phred: String(scores[1]),
+    sample: 'SangerAnalyst-fwd_control-high-confidence-consensus', type: 'SNV', start: '301', end: '301', ref: wanted, alt: called,
+    reads: 'Both agree', fwd_base: called, fwd_phred: String(scores[0]), rev_base: called, rev_phred: String(scores[1]),
+    fasta_start: '101', fasta_end: '101', strand: '+', reference: "'=SUM(1) <img src=x onerror=alert(1)>",
   });
-  assert.deepEqual(rest.map(row => row[4]), ['insertion', 'deletion']);
+  assert.deepEqual(rest.map(row => row.slice(1, 6)), [['Insertion', '401', '402', '-', 'GGG'], ['Deletion', '478', '482', 'GATTC', '-']]);
   const report = await exportAs(page, 'Download alignment (.txt)');
   assert.match(report.name, /\.txt$/);
   for (const part of [hash, 'FASTA bases 1–363 align with reference bases 201–565 of 715 on the same strand', 'Identity: 97.6% (359 of 368 positions, gaps included)',
-    'Variants: 1 substitution, 1 insertion, 1 deletion', 'Deletion: GATTC deleted, reference 478–482, FASTA after 280; forward read: no base, Q', 'reference     201 ']) {
+    'Variants: 1 SNV, 1 insertion, 1 deletion', 'Deletion: GATTC (5 bp), reference 478–482, FASTA after 280; forward read: no base, Q', 'reference     201 ']) {
     assert.ok(report.content.includes(part), part);
   }
   const ownAssets = `GET ${origin}/sangeranalyst/assets/`;
@@ -118,12 +116,12 @@ test('the alignment follows tabs, both read FASTAs, manual edits, and new analys
 
   await openTab(page, 'Reverse read');
   assert.match(await page.locator('#referenceNotes').textContent(), /runs in the opposite direction\. Changes are written in the direction of the reference\./);
-  assert.deepEqual((await rows(page))[0].length, 2, 'one read has nothing to agree with');
-  const isMixed = ([change]) => / or /.test(change);
+  assert.deepEqual((await rows(page))[0].length, 3, 'one read has nothing to agree with');
+  const isMixed = ([kind]) => kind === 'Mixed base';
   assert.equal((await rows(page)).some(isMixed), false);
   await page.getByLabel('FASTA to align').selectOption('With ambiguity codes');
   const mixed = (await rows(page)).findIndex(isMixed);
-  assert.match((await rows(page))[mixed][0], /^[ACGT] → [RY] \([AC] or [GT]\)$/);
+  assert.match((await rows(page))[mixed][1], /^[ACGT] → [RY] \([AC] or [GT]\)$/);
   assert.equal((await fastaBases(page))[mixed], at + 1);
   assert.match((await outcome(page))[0], /^\d\d\.\d% identity, \d+ variants, 1 mixed base$/);
   await page.locator('#referenceDifferences button').nth(mixed).click();
@@ -135,14 +133,14 @@ test('the alignment follows tabs, both read FASTAs, manual edits, and new analys
   await page.locator('#editBasePosition').fill('150');
   await page.locator('#editBaseValue').selectOption(other(strict[149]));
   await page.locator('#applyBaseEdit').click();
-  assert.deepEqual((await rows(page))[1], [`${strict[149]} → ${other(strict[149])}`, '350', 'Not in the reads']);
+  assert.deepEqual((await rows(page))[1], ['SNV', `${strict[149]} → ${other(strict[149])}`, '350', 'Not in the reads']);
   assert.equal(await page.locator('#referenceDifferences mark').count(), 1);
   const saved = await exportAs(page, 'Download variants (.tsv)');
   assert.match(saved.name, /high-confidence-consensus-edited-vs-Pasted_reference\.tsv$/);
 
   // A deleted base shifts the edited FASTA. The traces still open the same bases.
   await page.locator('#deleteBase').click();
-  assert.deepEqual((await rows(page))[1], [`${strict[149]} deleted`, '350', 'Not in the reads']);
+  assert.deepEqual((await rows(page))[1], ['Deletion', `${strict[149]} (1 bp)`, '350', 'Not in the reads']);
   assert.deepEqual(await fastaBases(page), [101, 149, 201, 279]);
   await page.locator('#referenceDifferences button').nth(2).click();
   assert.match(await page.locator('#traceReviewLabel').textContent(), new RegExp(`^High confidence: consensus base 202 \\(${strict[201]}\\)\n`));
@@ -219,6 +217,14 @@ test('a circular GenBank map is read across its origin, and unusable references 
   assert.equal(await page.locator('#referenceNotes').textContent(), 'Not aligned to the reference: FASTA 201–363.');
   assert.equal(await page.locator('#referenceVerdict.is-match').count(), 0);
 
+  // An N is no variant, but the table file lists it.
+  await openTab(page, 'Full merge');
+  await page.getByRole('button', { name: 'Change reference' }).click();
+  await align(page, extractCleanFasta(response.outputs.consensus_full).seq.replaceAll('N', 'A'));
+  assert.deepEqual(await outcome(page), ['100% identity, no variants', '426 bases aligned, 3 N skipped']);
+  assert.equal(await page.locator('#referenceDifferences').textContent(), 'None. The file lists the uncalled bases (N).');
+  assert.match((await exportAs(page, 'Download variants (.tsv)')).content, /\tUncalled\t12\t14\tAAA\tNNN\t/);
+
   await page.getByRole('button', { name: 'Change reference' }).click();
   await align(page, dna(600));
   assert.deepEqual(await outcome(page), ['No match', 'check that this is the right reference']);
@@ -228,19 +234,22 @@ test('a circular GenBank map is read across its origin, and unusable references 
 
 test('the reference alignment fits a phone and works by keyboard', () => withPage(async page => {
   await analyze(page);
-  const scattered = [...strict].map((base, i) => i % 9 === 4 ? other(base) : base).join('');
+  const changed = [...strict].map((base, i) => i % 9 === 4 ? other(base) : base).join('');
+  const scattered = changed.slice(0, 180) + dna(45) + changed.slice(180); // The bases of a long deletion have to wrap.
   await page.locator('#referenceDetails > summary').focus();
   await page.keyboard.press('Enter');
   await page.getByLabel('Reference sequence').fill(scattered);
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  assert.equal((await rows(page)).length, 40);
+  const listed = await rows(page);
+  assert.equal(listed.length, 41);
+  assert.equal(listed.filter(([kind, bases]) => kind === 'Deletion' && /^[ACGT]{10}… \(45 bp\)$/.test(bases)).length, 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const table = page.getByRole('region', { name: 'Variants' });
   assert.equal(await table.evaluate(element => element.scrollWidth <= element.clientWidth && element.scrollHeight > element.clientHeight), true);
   await table.focus();
   await page.keyboard.press('Tab');
-  assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), /^View [ACGT] → [ACGT], reference 5, in the chromatograms$/);
+  assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), /^View SNV [ACGT] → [ACGT], reference 5, in the chromatograms$/);
   await page.keyboard.press('Enter');
   assert.match(await page.locator('#traceReviewLabel').textContent(), /consensus base 5 /);
 }, { width: 390, height: 844 }));

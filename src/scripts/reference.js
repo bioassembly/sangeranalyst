@@ -415,30 +415,48 @@ export function columnType(wanted, observed) {
   return isSingleBase(possible) || observed === wanted ? 'match' : 'mixed';
 }
 
+const CHANGES = new Set(['substitution', 'insertion', 'deletion']);
+
+// Changes side by side are one variant, as in HGVS: an 'mnv' if the length stays the same,
+// otherwise an 'indel'. Its `parts` keep the single changes.
 function findDifferences({ reference, sequence }, { referenceAt, sequenceAt }) {
   const differences = [], identity = { matches: 0, compared: 0, gaps: 0 };
-  let referenceIndex = 0, sequenceIndex = 0;
+  const describe = (type, { column, referenceIndex, sequenceIndex }, end) => {
+    const bases = row => row.slice(column, end).filter(base => base !== '-').join('');
+    const referenceBases = bases(reference), observed = bases(sequence);
+    const [sequenceStart, sequenceEnd] = observed
+      ? sequenceAt(sequenceIndex, sequenceIndex + observed.length) : sequenceAt(sequenceIndex - 1, sequenceIndex + 1);
+    return {
+      type, reference: referenceBases, observed, sequenceStart, sequenceEnd,
+      referenceStart: referenceAt(referenceBases ? referenceIndex : referenceIndex - 1),
+      referenceEnd: referenceAt(referenceBases ? referenceIndex + referenceBases.length - 1 : referenceIndex),
+    };
+  };
+  let referenceIndex = 0, sequenceIndex = 0, group = null;
   for (let column = 0; column < reference.length;) {
-    let type = columnType(reference[column], sequence[column]), end = column + 1;
+    const type = columnType(reference[column], sequence[column]), from = { column, referenceIndex, sequenceIndex };
+    let end = column + 1;
     if (['insertion', 'deletion', 'uncalled'].includes(type)) {
       while (end < reference.length && columnType(reference[end], sequence[end]) === type) end++;
     }
-    const bases = row => row.slice(column, end).filter(base => base !== '-').join('');
-    const referenceBases = bases(reference), sequenceBases = bases(sequence);
-    if (type === 'insertion' && /^N+$/.test(sequenceBases)) type = 'uncalled';
     if (type === 'match' || type === 'substitution') { identity.compared++; identity.matches += Number(type === 'match'); }
-    if (type === 'insertion' || type === 'deletion') identity.gaps += end - column;
     if (type !== 'match' && type !== 'unknown') {
-      const [sequenceStart, sequenceEnd] = sequenceBases
-        ? sequenceAt(sequenceIndex, sequenceIndex + sequenceBases.length) : sequenceAt(sequenceIndex - 1, sequenceIndex + 1);
-      differences.push({
-        type, reference: referenceBases, observed: sequenceBases, sequenceStart, sequenceEnd,
-        referenceStart: referenceAt(referenceBases ? referenceIndex : referenceIndex - 1),
-        referenceEnd: referenceAt(referenceBases ? referenceIndex + referenceBases.length - 1 : referenceIndex),
-      });
+      const difference = describe(type, from, end);
+      if (type === 'insertion' && /^N+$/.test(difference.observed)) difference.type = 'uncalled';
+      else if (type === 'insertion' || type === 'deletion') identity.gaps += end - column;
+      if (CHANGES.has(difference.type)) {
+        if (group?.end !== column) group = { from, parts: [] };
+        group.end = end;
+        group.parts.push(difference);
+      }
+      if (group?.end === end && group.parts.length > 1) {
+        const joined = describe('indel', group.from, end);
+        if (joined.reference.length === joined.observed.length) joined.type = 'mnv';
+        differences[differences.length - 1] = { ...joined, parts: group.parts };
+      } else differences.push(difference);
     }
-    referenceIndex += referenceBases.length;
-    sequenceIndex += sequenceBases.length;
+    if (type !== 'insertion') referenceIndex += end - column;
+    if (type !== 'deletion') sequenceIndex += end - column;
     column = end;
   }
   return { differences, identity };

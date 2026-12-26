@@ -156,22 +156,33 @@ Results stay in the open browser tab. Download them before you close it.
 
 ## 🧬 Aligning to a Reference
 
-Open **Align to a reference** below the results and paste or upload the sequence you expect, as FASTA, GenBank, or plain DNA. The answer comes first, such as **99.9% identity, 1 variant**. Each variant then has one row:
+Open **Align to a reference** below the results and paste or upload the sequence you expect, as FASTA, GenBank, or plain DNA. The answer comes first, such as **99.9% identity, 1 variant**. The variants and the full alignment follow. Each variant has one row:
 
 | Column | Meaning |
 | --- | --- |
-| **Variant** | Written from the reference to your sequence, such as `C → T`, `GGT deleted`, or `ACG inserted`. |
-| **Reference position** | Where the variant is in the reference. **after 280** lies between bases 280 and 281. |
+| **Variant** | **SNV** is one replaced base. **MNV** is several neighbouring bases replaced by the same number of bases. **Insertion** and **Deletion** add or remove bases. **Indel** replaces bases by a different number of bases (`delins` in HGVS). |
+| **Sequence** | The change from the reference to your sequence, such as `C → T`, or the inserted or deleted bases with their length. Only the first 10 of more than 12 bases are shown. The alignment and the `.tsv` file have all of them. |
+| **Ref. position** | Where the variant is in the reference. **after 280** lies between bases 280 and 281. |
 | **Reads** | **Both agree** is the strongest evidence. **Forward only** and **Reverse only** mean that one read covers this place. **Reads differ** and **Not in the reads** deserve a look at the peaks. |
 | **Trace** | **View** opens the chromatograms at this base, with the call and score of each read. |
 
-**Alignment and downloads** holds the full alignment, a table of all variants (`.tsv`), and a text report with the calls and scores of both reads.
+**Download alignment (.txt)** saves the alignment with the calls and scores of both reads. **Download variants (.tsv)** saves a table for spreadsheets, which also lists every `N`:
+
+| Column | Meaning |
+| --- | --- |
+| `sample`, `type` | The FASTA and the kind of variant. |
+| `start`, `end` | Positions in the reference. An insertion lies between the two. |
+| `ref`, `alt` | The bases of the reference and of your sequence. `-` stands for no base. |
+| `reads` | The same words as on the page, such as **Both agree**. |
+| `fwd_base`, `fwd_phred`, `rev_base`, `rev_phred` | The bases of each read and their lowest Phred score. A single chromatogram uses the `fwd` columns. |
+| `fasta_start`, `fasta_end` | Positions in your FASTA. |
+| `strand`, `reference` | `+` if your sequence runs like the reference, `-` if it runs the other way, and the name of the reference. |
 
 Good to know:
 
 - The reference stays in your browser, and the alignment never changes a result. It follows the selected tab and your manual edits.
 - Either strand works, and so do circular GenBank maps. A reference can have 20 to 1,000,000 bases.
-- Identity counts gaps, as in BLAST. `N` is skipped, and mixed bases are counted separately.
+- Identity counts gaps, as in BLAST. `N` is skipped. Mixed bases are listed, but they do not count as variants.
 - In repeats, a missing or extra base is placed as far as possible towards the end of the reference, following the [HGVS 3′ rule](https://hgvs-nomenclature.org/stable/recommendations/general/).
 - In a batch, one reference checks every sample. The list uses the Full merge of a pair and the primary calls of a single read. Pairs that failed the overlap check are left out.
 - Below about 70% identity, the alignment becomes unreliable. A sequence that fits no better than chance is reported as **No match**.

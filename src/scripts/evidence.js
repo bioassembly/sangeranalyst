@@ -73,28 +73,20 @@ function extraBases(own, shared, site) {
   return place === undefined ? null : own.slice(place, place + extra);
 }
 
-/**
- * What each read shows at one difference, as { forward: { bases, phred, partly, differs }, reverse: null }.
- * `bases` has the direction of the reference, and `phred` is their lowest score. Without a base,
- * the score belongs to the bases beside the place. `partly` marks a read that ends inside the
- * place, and `differs` one that does not have what the FASTA has. A read that does not reach
- * the place is null.
- */
-export function differenceEvidence({ reference, observed, sequenceStart, sequenceEnd }, calls, comparison) {
-  const orient = bases => comparison.reversed ? reverseComplement(bases) : bases;
-  // The place in the FASTA as zero-based columns. A deletion lies before column `start`.
+// Where a read shows a difference, as zero-based FASTA columns from `start` to `end`. A deletion
+// lies before column `start`. In a repeat, the gap of a read can be anywhere, so `from` and `to`
+// hold the whole repeat, and `expected` gives its base at any column.
+function siteOf({ reference, observed, sequenceStart, sequenceEnd }, calls, comparison, orient) {
   const start = observed ? sequenceStart - 1 : sequenceStart, end = observed ? sequenceEnd : start;
-  const listed = orient(observed || reference), sameLength = Boolean(observed && reference);
   // If the reads agree, they show what an inserted N, ambiguity code, or edited base stands for.
   const calledAt = column => [...new Set(Object.values(calls).map(list => list[column]).filter(isBase).map(call => call.base))];
-  const unit = [...listed].map((base, i) => {
+  const unit = [...orient(observed || reference)].map((base, i) => {
     const called = observed ? calledAt(start + i) : [];
     return called.length === 1 ? called[0] : base;
   });
   const expected = column => unit.at((column - start) % unit.length);
   let from = start, to = end;
-  if (!sameLength) {
-    // In a repeat, the gap of a read can be anywhere, so look at the whole repeat.
+  if (!observed || !reference) {
     // An N or an ambiguity code does not end a repeat that goes on in the reference.
     const pairAt = pairedBases(comparison), repeats = column => {
       const [base, wanted] = pairAt(column);
@@ -103,7 +95,45 @@ export function differenceEvidence({ reference, observed, sequenceStart, sequenc
     while (repeats(from - 1)) from--;
     while (repeats(to)) to++;
   }
-  const shared = Array.from({ length: start - from + to - end }, (_, i) => expected(from + i)).join('');
+  return { start, end, from, to, expected };
+}
+
+// The same for several changes side by side. If they change the length, a part of either side can
+// repeat in the FASTA next to them, and a gap of a read or a deleted base can be anywhere in it.
+function joinedSite({ reference, observed, sequenceStart, sequenceEnd }, comparison, orient) {
+  const start = sequenceStart - 1, end = sequenceEnd, pairAt = pairedBases(comparison);
+  // Bases by their distance from the start of one side, and on into the FASTA around it.
+  const around = side => offset => offset < 0 ? pairAt(start + offset)[0] : side[offset] ?? pairAt(end + offset - side.length)[0];
+  let from = start, to = end;
+  for (const side of observed.length === reference.length ? [] : [observed, reference].map(orient)) {
+    const baseAt = around(side);
+    for (let period = 1; period <= side.length; period++) {
+      let left = 0, right = side.length;
+      while (baseAt(left - 1) && baseAt(left - 1) === baseAt(left - 1 + period)) left--;
+      while (baseAt(right) && baseAt(right) === baseAt(right - period)) right++;
+      from = Math.min(from, start + left);
+      to = Math.max(to, end + right - side.length);
+    }
+  }
+  // A base deleted beyond the repeat has to continue it.
+  const added = Math.abs(observed.length - reference.length);
+  const expected = column => pairAt(column < from ? column + added : column >= to ? column - added : column)[0];
+  return { start, end, from, to, expected };
+}
+
+/**
+ * What each read shows at one difference, as { forward: { bases, phred, partly, differs }, reverse: null }.
+ * `bases` has the direction of the reference, and `phred` is their lowest score. Without a base,
+ * the score belongs to the bases beside the place. `partly` marks a read that ends inside the
+ * place, and `differs` one that does not have what the FASTA has. A read that does not reach
+ * the place is null.
+ */
+export function differenceEvidence(difference, calls, comparison) {
+  const { reference, observed, parts } = difference;
+  const orient = bases => comparison.reversed ? reverseComplement(bases) : bases;
+  const { start, end, from, to, expected } = parts ? joinedSite(difference, comparison, orient) : siteOf(difference, calls, comparison, orient);
+  const listed = orient(observed || reference), sameLength = Boolean(!parts && observed && reference);
+  const shared = Array.from({ length: start - from + to - end }, (_, i) => expected(from + i < start ? from + i : from + i - start + end)).join('');
   // Deleted bases before a column. At the far ends of a repeat, they have to continue it.
   const deletedAt = (list, column) => {
     const bases = list[column]?.deleted ?? [];

@@ -1363,8 +1363,11 @@ pre .amb{
   .reference-section { padding: 0 12px; }
   .reference-section .alignment-output { padding: 12px; font-size: 12px; }
   .reference-section .peak-table { font-size: 12px; }
-  .reference-section .peak-table th, .reference-section .peak-table td { padding: 8px 4px; }
+  .reference-section .peak-table th, .reference-section .peak-table td { padding: 8px 3px; }
+  .reference-section .peak-table :is(th, td):first-child { padding-left: 6px; }
   .reference-section .peak-table td { white-space: normal; }
+  .reference-section .peak-table code { overflow-wrap: anywhere; }
   .reference-section .peak-table .result-btn { padding: 5px 6px; white-space: nowrap; }
+  .reference-section .peak-table .result-btn span { display: none; }
 }
 .result-tabs-hint a { color: var(--result-accent); }

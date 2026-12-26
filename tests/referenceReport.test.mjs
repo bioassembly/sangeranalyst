@@ -22,14 +22,18 @@ test('identity counts every base of a gap and reads 100 only when everything mat
 
 test('differences are described with readable changes and places', () => {
   const place = { referenceStart: 1204, referenceEnd: 1206, sequenceStart: 9, sequenceEnd: 11 };
-  const described = difference => Object.values(describeDifference({ ...place, ...difference }));
-  assert.deepEqual(described({ type: 'uncalled', reference: 'ACG', observed: 'NNN' }), ['ACG → NNN', 'Uncalled', '1,204–1,206', '9–11']);
-  assert.deepEqual(described({ type: 'deletion', reference: 'ACGTACGTACGTACG', observed: '' }),
-    ['ACGTACGTAC… (15 bases) deleted', 'Deletion', '1,204–1,206', 'after 9']);
-  assert.deepEqual(described({ type: 'insertion', reference: '', observed: 'TTA' }), ['TTA inserted', 'Insertion', 'after 1,204', '9–11']);
-  assert.equal(describeDifference({ ...place, type: 'mixed', reference: 'A', observed: 'R' }).change, 'A → R (A or G)');
+  const described = (type, reference, observed) => Object.values(describeDifference({ ...place, type, reference, observed }));
+  assert.deepEqual(described('uncalled', 'ACG', 'NNN'), ['Uncalled', 'ACG → NNN', '1,204–1,206', '9–11']);
+  assert.deepEqual(described('deletion', 'ACGTACGTACGT', ''), ['Deletion', 'ACGTACGTACGT (12 bp)', '1,204–1,206', 'after 9']);
+  assert.deepEqual(described('deletion', 'ACGTACGTACGTA', ''), ['Deletion', 'ACGTACGTAC… (13 bp)', '1,204–1,206', 'after 9']);
+  assert.deepEqual(described('insertion', '', 'TTA'), ['Insertion', 'TTA (3 bp)', 'after 1,204', '9–11']);
+  assert.deepEqual(described('mnv', 'GCT', 'AAA').slice(0, 2), ['MNV', 'GCT → AAA']);
+  assert.deepEqual(described('indel', 'ACGT'.repeat(300), 'TT').slice(0, 2), ['Indel', 'ACGTACGTAC… (1,200 bp) → TT']);
+  assert.deepEqual(described('mixed', 'A', 'R').slice(0, 2), ['Mixed base', 'A → R (A or G)']);
+  assert.deepEqual(described('substitution', 'A', 'Y').slice(0, 2), ['SNV', 'A → Y (C or T)']);
   const list = ['substitution', 'substitution', 'deletion', 'mixed'].map(type => ({ type, observed: 'R' })).concat({ type: 'uncalled', observed: 'NNN' });
-  assert.equal(countDifferences(list), '2 substitutions, 1 deletion');
+  assert.equal(countDifferences(list), '2 SNVs, 1 deletion');
+  assert.equal(countDifferences(['substitution', 'mnv', 'indel', 'indel'].map(type => ({ type }))), '1 SNV, 1 MNV, 2 indels');
   assert.equal(countDifferences(list, ['mixed', 'uncalled']), '1 mixed base, 3 uncalled bases');
   assert.equal(countDifferences([]), '');
 });
@@ -64,7 +68,7 @@ test('alignment rows count down on the opposite strand and mark every kind of co
   const comparison = compareToReference(reverseComplement(observed), reference);
   const text = referenceReportText({ comparison, reference: { ...reference, hash: 'hash' }, name: 'Sample', sequence: observed, warning: '' });
   assert.match(text, /on the opposite strand\. Changes are written in the direction of the reference\./);
-  assert.match(text, /Identity: 74\.4% \(192 of 258 positions, gaps included\)\nVariants: 1 substitution, 1 deletion\nNot counted as variants: 1 mixed base, 1 uncalled base\n/);
+  assert.match(text, /Identity: 74\.4% \(192 of 258 positions, gaps included\)\nVariants: 1 SNV, 1 deletion\nNot counted as variants: 1 mixed base, 1 uncalled base\n/);
   const blocks = text.split('\n\n').filter(block => block.startsWith('reference ')).map(block => block.trimEnd().split('\n'));
   const numbers = line => [...line.matchAll(/ (\d+)(?= |$)/g)].map(match => Number(match[1]));
   assert.deepEqual(blocks.map(block => numbers(block[0])), [[81, 140], [141, 200], [201, 260], [261, 320], [321, 340]]);
@@ -89,9 +93,7 @@ test('exported tables join comparisons and neutralize spreadsheet formulas', () 
     { type: 'insertion', reference: '', observed: 'GAT', referenceStart: 5, referenceEnd: 6, sequenceStart: 7, sequenceEnd: 9 }] };
   const entry = name => ({ name, reference: { name: '@SUM(A1)\tx', hash: 'abc' }, comparison });
   assert.deepEqual(referenceDifferencesTsv([entry('one'), entry('=two')]).split('\n'), [
-    'sequence\treference\treference_sha256\tstrand\ttype\treference_start\treference_end\treference_bases\tsequence_bases\tsequence_start\tsequence_end'
-      + '\tforward_or_single_read_coverage\tforward_or_single_read_bases\tforward_or_single_read_lowest_phred'
-      + '\treverse_read_coverage\treverse_read_bases\treverse_read_lowest_phred',
-    "one\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9\t\t\t\t\t\t",
-    "'=two\t'@SUM(A1) x\tabc\topposite\tinsertion\t5\t6\t\tGAT\t7\t9\t\t\t\t\t\t", '']);
+    'sample\ttype\tstart\tend\tref\talt\treads\tfwd_base\tfwd_phred\trev_base\trev_phred\tfasta_start\tfasta_end\tstrand\treference',
+    "one\tInsertion\t5\t6\t-\tGAT\t\t\t\t\t\t7\t9\t-\t'@SUM(A1) x",
+    "'=two\tInsertion\t5\t6\t-\tGAT\t\t\t\t\t\t7\t9\t-\t'@SUM(A1) x", '']);
 });

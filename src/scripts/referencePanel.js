@@ -21,7 +21,7 @@ function paragraph(text, className) {
 
 function differenceTable(differences, item) {
   const caption = 'Variants';
-  const columns = ['Variant', 'Reference position', ...(Object.keys(item.calls ?? {}).length > 1 ? ['Reads'] : []), 'Trace'];
+  const columns = ['Variant', 'Sequence', 'Ref. position', ...(Object.keys(item.calls ?? {}).length > 1 ? ['Reads'] : []), 'Trace'];
   return `<div class="peak-table-wrap" role="region" tabindex="0" aria-label="${caption}"><table class="peak-table"><caption>${caption}</caption>
     <thead><tr>${columns.map(name => `<th scope="col">${name}</th>`).join('')}</tr></thead>
     <tbody>${renderDifferenceRows(differences, item)}</tbody></table></div>`;

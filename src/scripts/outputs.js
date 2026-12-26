@@ -57,10 +57,10 @@ export function outputName(result, id, edits) {
 }
 
 // Tabs and line breaks would shift columns, and so would a leading quote, which opens a
-// quoted cell. Spreadsheets run a leading = + - or @ as a formula.
+// quoted cell. Spreadsheets run a leading = + - or @ as a formula. A lone + or - is only text.
 function tsvCell(value) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return /^[=+\-@"]/.test(text) ? `'${text}` : text;
+  return /^([=@"]|[+-].)/.test(text) ? `'${text}` : text;
 }
 
 export function tsvTable(rows) {

@@ -661,9 +661,9 @@ test('local Flask: the demo batch assembles and shows both changed clones', { sk
   for (const sample of ['clone02', 'clone03_F']) {
     await openSample(page, sample);
     if (sample === 'clone02') await page.getByRole('tab', { name: 'Full merge', exact: true }).click();
-    changes.push(await page.locator('#referenceDifferences tbody tr').evaluateAll(items => items.map(row => [...row.cells].slice(0, -1).map(cell => cell.textContent))));
+    changes.push(await page.locator('#referenceDifferences tbody tr').evaluateAll(items => items.map(row => [...row.cells].slice(0, -1).map(cell => cell.textContent.replaceAll('\u00a0', ' ')))));
   }
-  assert.deepEqual(changes, [[['C → T', '521', 'Both agree']], [['GGT deleted', '561–563']]]);
+  assert.deepEqual(changes, [[['SNV', 'C → T', '521', 'Both agree']], [['Deletion', 'GGT (3 bp)', '561–563']]]);
 }));
 
 test('one reference checks all samples, including those analyzed later', () => withPage(async page => {
@@ -706,7 +706,7 @@ test('one reference checks all samples, including those analyzed later', () => w
   assert.deepEqual(summary.map(({ sample, reference_variants }) => [sample, reference_variants]).sort(),
     [['Half', '1'], ['Other', 'no match'], ['P1', '2'], ['P2', '1'], ['P3', summary.find(({ sample }) => sample === 'P3').reference_variants], ['P4', 'skipped']]);
   assert.equal(summary.find(({ sample }) => sample === 'Half').reference_unaligned_bases, '59');
-  assert.match(files['reference-variants.tsv'], /^P2 full-merge\tExpected insert\t[0-9a-f]{64}\tsame\tsubstitution\t25\t25\tC\tT\t25\t25\tfull\tT\t50\tfull\tT\t50$/m);
+  assert.match(files['reference-variants.tsv'], /^P2 full-merge\tSNV\t25\t25\tC\tT\tBoth agree\tT\t50\tT\t50\t25\t25\t\+\tExpected insert$/m);
 
   await openSample(page, 'P2');
   assert.equal(await page.locator('#referenceName').textContent(), 'Expected insert');
