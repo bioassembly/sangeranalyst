@@ -1086,8 +1086,8 @@ pre .amb{
 .result-section .result-controls { margin: 0; gap: 8px; }
 .result-section .result-btn { min-height: 36px; padding: 8px 12px; border: 1px solid #cbd6e3; border-radius: 6px; background: #fff; color: var(--result-ink); font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.4; }
 .result-section .result-btn:hover { background: #f1f5f9; border-color: #aebed0; }
-.result-section .download-fasta-btn, .result-section .download-btn { background: #edf4ff; border-color: #bfd2ed; color: var(--result-accent); }
-.result-section .download-fasta-btn:hover, .result-section .download-btn:hover { background: #e0ecfd; }
+.result-section :is(.download-fasta-btn, .download-btn, .reference-download) { background: #edf4ff; border-color: #bfd2ed; color: var(--result-accent); }
+.result-section :is(.download-fasta-btn, .download-btn, .reference-download):hover { background: #e0ecfd; }
 .result-section .sequence-output { padding: 16px; border-color: var(--result-line); border-radius: 6px; background: var(--result-surface); font-size: 13px; line-height: 1.75; max-height: 320px; }
 .sequence-output:focus-visible, .alignment-output:focus-visible { outline: 2px solid var(--result-accent); outline-offset: 2px; }
 .sequence-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
@@ -1347,12 +1347,16 @@ pre .amb{
 .reference-loaded span { color: var(--result-muted); }
 .reference-loaded span > :is(b, span) { display: inline; font-weight: 400; }
 .reference-choice select { max-width: 100%; min-height: 36px; padding: 6px 28px 6px 10px; border: 1px solid #cbd6e3; border-radius: 6px; background: #fff; color: var(--result-ink); font: inherit; font-size: 13px; }
-.reference-section .peak-table-wrap { max-height: 420px; margin: 14px 0 20px; overflow: auto; }
+#referenceResult { margin-top: 20px; }
+.reference-section .sequence-toolbar { align-items: center; }
+.reference-section .sequence-toolbar .alignment-title { margin: 0; }
+.reference-section .peak-table-wrap { max-height: 420px; margin: 0 0 24px; overflow: auto; }
 .reference-section .peak-table thead th { position: sticky; top: 0; background: #f1f5f9; }
 .reference-section .peak-table tbody th { font-weight: 600; white-space: normal; }
 .reference-section .peak-table mark { border-radius: 2px; padding: 0 2px; }
+.reference-section .peak-table code { font: inherit; font-family: Consolas, monospace; }
+.reference-section .peak-table abbr { text-underline-offset: 3px; cursor: help; }
 .reference-section .peak-table .result-btn { min-height: 32px; padding: 5px 10px; }
-#referenceMore[open] summary { margin-bottom: 10px; }
 .reference-section .alignment-output { max-width: 100%; max-height: 420px; padding: 16px; overflow: auto; border-color: var(--result-line); border-radius: 6px; background: var(--result-surface); font-size: 13px; line-height: 1.75; white-space: pre; word-break: normal; }
 .reference-section .alignment-output span { padding: 4px 0; border-radius: 0; }
 @media (max-width: 640px) {

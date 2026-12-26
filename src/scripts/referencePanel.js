@@ -87,9 +87,9 @@ export function attachReferencePanel({ inspect, download, onChange }) {
     const notes = comparisonNotes(comparison, reference, sequence.length, { overhangs: false });
     if (comparison.reversed && listed.length) notes.push('Your sequence runs in the opposite direction. Changes are written in the direction of the reference.');
     byId('referenceNotes').replaceChildren(...(warning ? [paragraph(warning, 'server-warn')] : []), ...notes.map(note => paragraph(note, 'small')));
-    byId('referenceDifferences').innerHTML = listed.length ? differenceTable(listed, item) : '';
+    byId('referenceDifferences').innerHTML = listed.length ? differenceTable(listed, item) : '<p class="small">None. The file lists the uncalled bases (N).</p>';
     byId('referenceAlignment').innerHTML = renderReferenceAlignmentHtml(comparison, reference);
-    tableButton.hidden = !differences.length;
+    byId('referenceVariants').hidden = !differences.length;
     resultBox.hidden = false;
     setEnabled(enabled);
   }

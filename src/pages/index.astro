@@ -568,16 +568,29 @@ const readTabs = [
             </div>
             <div id="referenceResult" hidden>
               <div id="referenceNotes"></div>
-              <div id="referenceDifferences"></div>
-              <details id="referenceMore">
-                <summary>Alignment and downloads</summary>
-                <pre id="referenceAlignment" class="alignment-output" aria-label="Alignment to the reference" tabindex="0"></pre>
-                <div class="alignment-key" aria-label="Reference alignment legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
-                <div class="result-controls">
-                  <button type="button" class="result-btn" id="downloadReferenceTable">Download variants (.tsv)</button>
-                  <button type="button" class="result-btn" id="downloadReferenceText">Download alignment (.txt)</button>
+              <div id="referenceVariants">
+                <div class="sequence-toolbar">
+                  <h5 class="alignment-title">Variants</h5>
+                  <div class="result-controls">
+                    <button type="button" class="result-btn reference-download" id="downloadReferenceTable">
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                      Download variants (.tsv)
+                    </button>
+                  </div>
                 </div>
-              </details>
+                <div id="referenceDifferences"></div>
+              </div>
+              <div class="sequence-toolbar">
+                <h5 class="alignment-title">Alignment</h5>
+                <div class="result-controls">
+                  <button type="button" class="result-btn reference-download" id="downloadReferenceText">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                    Download alignment (.txt)
+                  </button>
+                </div>
+              </div>
+              <pre id="referenceAlignment" class="alignment-output" aria-label="Alignment to the reference" tabindex="0"></pre>
+              <div class="alignment-key" aria-label="Reference alignment legend"><span><code class="aln-mismatch">A</code> Mismatch</span><span><code class="amb">R</code> Mixed base</span><span aria-label="Uncalled bases"><code class="uncalled">NNNN</code></span><span><code class="aln-gap">–</code> Gap</span><span><code>|</code> Match</span></div>
             </div>
           </details>
         </section>
@@ -661,7 +674,7 @@ const readTabs = [
             <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="faq-answer">
-            <p>Open <strong>Align to a reference</strong> below your results and paste or upload the sequence you expect. You get the identity and a list of variants, each with a link to its peaks, and one reference can check a whole batch.</p>
+            <p>Open <strong>Align to a reference</strong> below your results and paste or upload the sequence you expect. You get the identity, the alignment, and a list of variants with links to their peaks. One reference can check a whole batch.</p>
           </div>
         </details>
         <details class="faq-item">

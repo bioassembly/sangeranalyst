@@ -41,10 +41,7 @@ const rows = page => page.locator('#referenceDifferences tbody tr').evaluateAll(
 const fastaBases = page => page.locator('#referenceDifferences button').evaluateAll(buttons => buttons.map(button => Number(button.dataset.sequencePosition)));
 const outcome = async page => [await page.locator('#referenceVerdict').textContent(), await page.locator('#referenceDetail').textContent()];
 const openTab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
-const exportAs = async (page, name) => {
-  await openSection(page, '#referenceMore');
-  return text(page, page.getByRole('button', { name }));
-};
+const exportAs = (page, name) => text(page, page.getByRole('button', { name }));
 const text = async (page, button) => {
   const { name, path } = await download(page, button);
   return { name, content: await readFile(path, 'utf8') };
@@ -66,7 +63,13 @@ test('a pasted reference lists each variant, opens its trace, and exports the al
   ]);
   assert.deepEqual(await fastaBases(page), [101, 202, 280]);
   assert.equal(await page.locator('#referenceNotes').textContent(), '');
-  assert.equal(await page.locator('#referenceAlignment').isVisible(), false);
+  // The alignment is there at once, and no button touches the legend below it.
+  assert.match(await page.getByLabel('Alignment to the reference').textContent(), /^reference {5}201 [ACGT]{60} 260\n/);
+  const legend = await page.getByLabel('Reference alignment legend').boundingBox();
+  for (const name of ['Download variants (.tsv)', 'Download alignment (.txt)']) {
+    const { y, height } = await page.getByRole('button', { name }).boundingBox();
+    assert.ok(y + height < legend.y - 40, name);
+  }
 
   const view = page.locator('#referenceDifferences button').first();
   await view.click();
@@ -207,6 +210,7 @@ test('a circular GenBank map is read across its origin, and unusable references 
   assert.equal(await page.locator('#referenceVerdict.is-match').count(), 1);
   assert.match((await exportAs(page, 'Download alignment (.txt)')).content, /reference bases 1,064–1,263 and 1–163 of 1,263 on the opposite strand/);
   assert.equal(await page.getByRole('button', { name: 'Download variants (.tsv)' }).isVisible(), false);
+  assert.equal(await page.getByLabel('Alignment to the reference').isVisible(), true, 'also without a variant');
 
   // Without a variant, bases that do not align still take the check mark away.
   await page.getByRole('button', { name: 'Change reference' }).click();
