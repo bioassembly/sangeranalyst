@@ -1518,7 +1518,7 @@ async function showBatchSample(sample) {
   if (generation !== traceRefreshGen || !sample?.result) return false;
   runState.complete(runState.begin(), sample.result);
   showResult(runState.result, sample.edits);
-  setResultActions(true);
+  setResultActions(!busy); // A run may have started while the traces were read.
   return true;
 }
 

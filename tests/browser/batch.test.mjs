@@ -373,6 +373,34 @@ test('stopping keeps finished samples, and the partial ZIP names what is missing
   assert.deepEqual(requests.map(({ name }) => name[1]), ['1', '2', '3', '3', '4']);
 }));
 
+test('a finished sample that opens after a run has started stays locked until the run ends', () => withPage(async page => {
+  let answer;
+  const gate = new Promise(resolve => { answer = resolve; });
+  await mockApi(page, async name => {
+    if (name === 'P2_27F.ab1') await gate;
+    return {};
+  });
+  await startBatch(page, pair(1));
+  await analyzeAll(page, /^1 of 1 sample analyzed\.$/);
+  await addFiles(page, pair(2));
+  // The traces of P1 are still being read when the run starts.
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer, held = new Promise(resolve => { window.finishReading = resolve; });
+    Blob.prototype.arrayBuffer = async function () { await held; return read.call(this); };
+    document.querySelector('[aria-label="Open P1"]').click();
+  });
+  await page.locator('#batchAnalyzeBtn').click();
+  await batchStatus(page, /^Analyzing 1 of 1: P2$/);
+  await page.evaluate(() => window.finishReading());
+  await page.locator('#results').waitFor({ state: 'visible' });
+  const disabled = () => page.locator('#results .result-controls button:visible').evaluateAll(buttons => buttons.map(button => button.disabled));
+  const during = await disabled();
+  assert.ok(during.length > 1 && during.every(Boolean), `disabled during the run: ${during}`);
+  answer();
+  await batchStatus(page, /^1 of 1 sample analyzed\.$/);
+  assert.deepEqual(await disabled(), during.map(() => false));
+}));
+
 test('changed inputs block the export until they change back or the samples are rerun', () => withPage(async page => {
   const requests = await mockApi(page);
   await startBatch(page, [1, 2].flatMap(index => pair(index)));
