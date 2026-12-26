@@ -17,11 +17,20 @@ export const OUTPUT_KEYS = {
 };
 export const READ_DIRECTIONS = { readF: 'forward', readR: 'reverse', readTrim: 'forward' };
 
+// Manual edits map a position of the automatic FASTA to another base, or to this mark.
+export const DELETED = '-';
+export const deletedPositions = edits => [...edits ?? []].filter(([, base]) => base === DELETED)
+  .map(([position]) => position).sort((a, b) => a - b);
+
+/** Position in the automatic FASTA of a base in the edited one, which does not count deleted bases. */
+export const automaticPosition = (position, edits) =>
+  deletedPositions(edits).reduce((at, deleted) => deleted <= at ? at + 1 : at, position);
+
 export function outputFasta(result, id, edits) {
   const { fasta, header, seq } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
   if (edits?.size && seq) {
     const bases = [...seq];
-    for (const [position, base] of edits) bases[position - 1] = base;
+    for (const [position, base] of edits) bases[position - 1] = base === DELETED ? '' : base;
     return `>${header}_edited\n${wrapFastaSeq(bases.join(''))}\n`;
   }
   if (result.request.files.reverse) return fasta;
@@ -34,7 +43,7 @@ export function outputReport(result, id, edits) {
   if (!edits?.size) return report;
   const { seq } = extractCleanFasta(report);
   const changes = [...edits].sort(([left], [right]) => left - right).map(([position, base]) =>
-    `# ${position}\t${seq[position - 1]}\t${base}`);
+    `# ${position}\t${seq[position - 1]}\t${base === DELETED ? 'deleted' : base}`);
   return `${report.trimEnd()}\n\n# Manual FASTA edits (position, automatic base, exported base)\n${changes.join('\n')}\n`;
 }
 

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { differenceEvidence, readCalls } from '../src/scripts/evidence.js';
+import { automaticPosition, outputFasta } from '../src/scripts/outputs.js';
 import { compareToReference, parseReference, reverseComplement } from '../src/scripts/reference.js';
 import { describeEvidence, describeSupport, referenceDifferencesTsv, referenceReportText, renderDifferenceRows } from '../src/scripts/referenceReport.js';
 import { readAssemblyAlignment } from '../src/scripts/results.js';
+import { extractCleanFasta } from '../src/scripts/sequtils.js';
 
 // The score of every base equals its .ab1 position, plus 20 in the reverse read.
 const scores = (length, extra = 0) => Array.from({ length }, (_, i) => i + 1 + extra);
@@ -150,6 +152,72 @@ test('the table says in a few words whether both reads show a difference', () =>
   assert.deepEqual(describeSupport(mixed, item({ forward: 'A', reverse: 'G' })), { text: 'Reads differ' });
   assert.deepEqual(describeSupport(mixed, item({ forward: 'A', reverse: 'A' })), { text: 'Both agree' });
   assert.equal(describeSupport(mixed, item({ forward: 'A' })), null);
+});
+
+// A pair whose reads show the given rows. Every score is 50, unless `weak` names an .ab1 base of the forward read.
+function assembledRows(forward, reverse, weak = {}) {
+  const sequence = [...forward].map((base, i) => base === '-' ? reverse[i] : base).join(''), length = sequence.length;
+  const letters = { forward: forward.replaceAll('-', ''), reverse: reverse.replaceAll('-', '') };
+  const window = ({ length }) => [0, length, length], outputs = { consensus_full: `>full\n${sequence}\n` };
+  return { sequence, outputs, request: { files: { reverse: {} } },
+    alignment: readAssemblyAlignment({ orientation: 'raw', trim_f: window(letters.forward), trim_r: window(letters.reverse), alignment: {
+      schema_version: 1, forward, reverse, overlap_span: [0, length], outputs: { consensus_full: { span: [0, length] } },
+    } }, outputs),
+    baseCalls: Object.fromEntries(Object.entries(letters).map(([read, bases]) =>
+      [read, { bases, qual: [...bases].map((_, i) => read === 'forward' && weak[i + 1] || 50) }])) };
+}
+
+test('after a deletion, positions and calls still belong to the same bases', () => {
+  const forward = `${start}AAAA${end}`, reverse = `${start}AA-A${end}`, result = assembledRows(forward, reverse);
+  const automatic = readCalls(result, 'full');
+  for (const deleted of [[1], [forward.length], [26], [5, 6, 7], [1, 2, 26, forward.length - 1, forward.length]]) {
+    const edits = new Map(deleted.map(position => [position, '-']).reverse());
+    const { seq } = extractCleanFasta(outputFasta(result, 'full', edits)), calls = readCalls(result, 'full', edits);
+    assert.deepEqual([seq.length, calls.forward.length, calls.reverse.length], Array(3).fill(forward.length - deleted.length));
+    [...seq].forEach((base, i) => {
+      const position = automaticPosition(i + 1, edits);
+      assert.equal(deleted.includes(position), false);
+      assert.equal(base, result.sequence[position - 1]);
+      for (const read of ['forward', 'reverse']) {
+        const { deleted: before, ...call } = calls[read][i];
+        assert.deepEqual(call, automatic[read][position - 1]);
+      }
+    });
+  }
+  assert.equal(automaticPosition(7), 7);
+});
+
+test('the evidence shows a deleted base that the reads have', () => {
+  // Forward: four A, the second one weak. The FASTA has three, because the user deleted one.
+  const forward = `${start}AAAA${end}`;
+  const cases = [
+    // The reverse read agrees with the deletion.
+    [`${start}AAA-${end}`, 'AAAA', { bases: 'A', phred: 7, differs: true }, { bases: '', phred: 50, differs: false }, 'Reads differ'],
+    [`${start}AAA-${end}`, 'AA', { bases: 'AA', phred: 7, differs: true }, { bases: 'A', phred: 50, differs: false }, 'Reads differ'],
+    // Both reads have the deleted base.
+    [forward, 'AAAA', { bases: 'A', phred: 7, differs: true }, { bases: 'A', phred: 50, differs: true }, 'Not in the reads'],
+  ];
+  for (const [reverse, expected, ...reads] of cases) {
+    const text = reads.pop(), result = assembledRows(forward, reverse, { 25: 7 });
+    for (const deleted of [24, 25, 26, 27]) {
+      const edits = new Map([[deleted, '-']]), { seq } = extractCleanFasta(outputFasta(result, 'full', edits));
+      assert.equal(seq, `${start}AAA${end}`);
+      for (const reversed of [false, true]) {
+        const target = `${start}${expected}${end}`, label = `${expected}, base ${deleted}, ${reversed ? 'opposite' : 'same'} strand`;
+        const comparison = compareToReference(seq, parseReference(`>ref\n${reversed ? reverseComplement(target) : target}`));
+        assert.equal(comparison.differences.length, 1, label);
+        const calls = readCalls(result, 'full', edits), evidence = differenceEvidence(comparison.differences[0], calls, comparison);
+        const shown = ({ bases, phred, differs }) => ({ bases: reversed ? reverseComplement(bases) : bases, phred, differs });
+        assert.deepEqual(Object.values(evidence).map(shown), reads, label);
+        assert.equal(describeSupport(comparison.differences[0], { calls, comparison }).text, text, label);
+      }
+    }
+  }
+  // Beside a deletion in another place, nothing changes.
+  const result = assembledRows(forward, forward), edits = new Map([[10, '-']]);
+  const comparison = compareToReference(extractCleanFasta(outputFasta(result, 'full', edits)).seq, parseReference(`>ref\n${forward.replace('AAAA', 'AAAAA')}`));
+  const [, insertion] = comparison.differences, { forward: read } = differenceEvidence(insertion, readCalls(result, 'full', edits), comparison);
+  assert.deepEqual([comparison.differences.length, read.bases, read.differs], [2, '', false]);
 });
 
 test('the table, the report and the TSV describe the evidence', () => {

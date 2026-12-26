@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAssemblyAlignment, assemblyOutputView, assemblyTraceSite, extractReadAlignment, extractPrimerReadAlignment, renderReadCoverageHtml, renderAlignmentHtml, renderAlignmentStats, renderConsensusHtml, extractConflictSites, outputConflictSites, primerTrimNotice, extractSecondaryPeaks, renderSecondaryPeaksHtml, renderPrimerAlignmentHtml, displayAnalysisWarnings, mixedSignals, mixedSignalOf } from '../src/scripts/results.js';
-import { extractCleanFasta, renderReportHtml } from '../src/scripts/sequtils.js';
+import { extractCleanFasta, renderReportHtml, wrapFastaSeq } from '../src/scripts/sequtils.js';
 
 const alignment = [
   'forward         11 ACGT-NRY 17',
@@ -404,6 +404,20 @@ test('clickable conflicts preserve FASTA and alignment text including gaps and c
   assert.deepEqual([...mixed.matchAll(/data-consensus-position="(\d+)"/g)].map(match => match[1]), ['3']);
   assert.match(mixed, /aria-label="Inspect mixed base R at consensus base 3"/);
   assert.equal(renderConsensusHtml('>x\nACRTN\n').includes('data-consensus-position'), false);
+});
+
+test('deleted bases stay visible in the FASTA view, but are not part of its text', () => {
+  const automatic = `${'ACGT'.repeat(15)}GGCATN`, edits = new Map([[1, '-'], [61, '-'], [62, '-'], [64, 'C'], [66, '-'], [59, '-']]);
+  const fasta = `>x_edited\n${wrapFastaSeq([...automatic].map((base, i) => edits.get(i + 1)?.replace('-', '') ?? base).join(''))}\n`;
+  const sites = [2, 63, 66].map(position => ({ position, forwardBase: automatic[position - 1], reverseBase: '-' }));
+  const markup = renderConsensusHtml(fasta, sites, [{ position: 66 }], { edits, automatic });
+  assert.equal(markup.replace(/<[^>]*>/g, '').replaceAll('&gt;', '>'), fasta, 'copying the text gives the exported FASTA');
+  assert.deepEqual([...markup.matchAll(/deleted-base" data-consensus-position="(\d+)"\s+data-base="(.)"/g)].map(([, position, base]) => position + base),
+    ['1A', '59G', '61G', '62G', '66N']);
+  // The other bases keep the positions of the automatic sequence.
+  assert.deepEqual([...markup.matchAll(/data-conflict-index="(\d)"[^>]*consensus base (\d+)[^>]*><span[^>]*>(.)/g)].map(match => match.slice(1)),
+    [['0', '2', 'C'], ['1', '63', 'C']]);
+  assert.match(markup, /aria-label="Review edited base 64"><span class="manual-base">C</);
 });
 
 test('alignment metric cards retain report denominators and safely handle legacy values', () => {

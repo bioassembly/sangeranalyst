@@ -390,6 +390,21 @@ test('the export keeps unvalidated assemblies, failures and single reads apart',
   assert.doesNotThrow(() => createZip(files));
 });
 
+test('a deleted base is missing from every sequence, and the report lists it at its old position', () => {
+  const sample = analyzed('S1', { strict: 'GGGGACGT', full: 'GGGGACGTAA' });
+  sample.edits.set('strict', new Map([[8, '-'], [5, '-'], [6, 'T']]));
+  const contents = byPath(batchFiles([sample])), folder = 'samples/S1/SangerAnalyst-S1_F-high-confidence-consensus-edited';
+  assert.equal(contents.get('high-confidence-consensus.fasta'), '>S1 high-confidence-consensus edited\nGGGGTG\n');
+  assert.equal(contents.get(`${folder}.fasta`), '>Consensus_Strict_edited\nGGGGTG\n');
+  assert.equal(contents.get('full-merge.fasta'), '>S1 full-merge\nGGGGACGTAA\n');
+  assert.match(contents.get(`${folder}.txt`), /# Manual FASTA edits.*\n# 5\tA\tdeleted\n# 6\tC\tT\n# 8\tT\tdeleted\n$/);
+  assert.deepEqual(JSON.parse(contents.get('manifest.json')).samples[0].manual_edits, { 'high-confidence-consensus': [
+    { position: 5, automatic_base: 'A', exported_base: null }, { position: 6, automatic_base: 'C', exported_base: 'T' },
+    { position: 8, automatic_base: 'T', exported_base: null }] });
+  const { strict, edits } = sampleFacts(sample);
+  assert.deepEqual([strict, edits], [{ bases: 6, uncalled: 0 }, 3]);
+});
+
 test('the summary compares every finished sample with one reference and reports read quality', () => {
   const insert = 'GATTACAGGCTTAACGTCCATGCAAGTTCAGGTACCTTGACCGTA', changed = insert.replace('CATGC', 'CACGC');
   const samples = [

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { extractCleanFasta, wrapFastaSeq } from '../../src/scripts/sequtils.js';
 import { computeMottTrimWindow, parseABIF } from '../../src/scripts/traceviewer.js';
 import { api, download as saveFile, origin, withPage as withBrowserPage } from './harness.mjs';
 
@@ -662,6 +663,62 @@ test('manual consensus edits follow FASTA exports, BLAST, and the selected resul
   assert.equal(await marker.textContent(), 'A');
   await editor.click();
   await marker.waitFor({ state: 'detached' });
+}, { width: 390, height: 844 }));
+
+test('an extra base can be deleted from the consensus, reviewed, and restored', () => withPage(async page => {
+  const recorded = JSON.parse(await readFile(new URL('../fixtures/demo-analysis.json', import.meta.url)));
+  const { fasta: automatic, seq } = extractCleanFasta(recorded.outputs.consensus_strict);
+  await assemble(page, recorded);
+  const button = name => page.getByRole('button', { name, exact: true }), strict = page.locator('#strict');
+  const label = page.locator('#traceReviewLabel'), marker = strict.locator('.fasta-selected-base');
+
+  // Only the forward read has base 21. Its gap in the alignment opens the traces and selects the base in the editor.
+  await page.locator('#strictReport').getByRole('button', { name: 'Inspect consensus base 21: forward A, reverse -' }).first().click();
+  await page.getByRole('button', { name: 'Back to result' }).click();
+  await page.locator('#consensusEditor summary').click();
+  assert.equal(await page.getByLabel('FASTA position').inputValue(), '21');
+  assert.equal(await page.locator('#editPositionNote').isVisible(), false);
+  await button('Delete base').click();
+  const edited = `>Consensus_Strict_edited\n${wrapFastaSeq(seq.slice(0, 20) + seq.slice(21))}\n`;
+  assert.equal(await strict.textContent(), edited);
+  assert.equal(await page.locator('#editBaseEvidence').textContent(),
+    'Automatic base: A. Forward read: A, Q21. Reverse read: no base. Deleted from the exported FASTA.');
+  assert.equal(await page.locator('#consensusEditor summary').textContent(), 'Edit consensus bases (1 changed)');
+  assert.equal(await page.locator('#editPositionNote').isVisible(), true);
+  assert.deepEqual([await button('Delete base').isDisabled(), await button('Restore base').isDisabled()], [true, false]);
+
+  // The deleted base stays visible, but a manual copy leaves it out like the exports.
+  const deleted = button('Review deleted base 21');
+  assert.equal(await deleted.evaluate(node => getComputedStyle(node, '::before').content), '"A"');
+  assert.equal(await marker.getAttribute('aria-label'), 'Review deleted base 21');
+  assert.equal(await strict.evaluate(node => {
+    getSelection().selectAllChildren(node);
+    return getSelection().toString().trim();
+  }), edited.trim());
+  assert.equal((await download(page, button('Download .fasta'))).text, edited);
+  assert.match((await download(page, button('Download Report (.txt)'))).text, /# Manual FASTA edits.*\n# 21\tA\tdeleted\n$/);
+
+  // Later bases keep their positions, so they still open the right place.
+  for (const position of [22, 100]) {
+    await page.getByLabel('FASTA position').fill(String(position));
+    assert.equal(await marker.count(), 1);
+    assert.equal(await strict.evaluate(node => {
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEndBefore(node.querySelector('.fasta-selected-base'));
+      return range.toString().split('\n').slice(1).join('').length;
+    }), position - 2);
+    assert.equal(await marker.textContent(), seq[position - 1]);
+  }
+  await deleted.click();
+  assert.equal(await label.textContent(), 'High confidence: consensus base 21 (A, deleted)\nForward .ab1: base 20 (A, Q21)\n'
+    + 'Reverse read: no base\nBlue outlines mark the selected bases.');
+  await page.getByRole('button', { name: 'Back to result' }).click();
+  await button('View chromatograms ↑').first().click();
+  assert.match(await label.textContent(), /^High confidence: consensus base 21 \(A, deleted\)\n/);
+  await button('Restore base').click();
+  assert.equal(await strict.textContent(), automatic);
+  assert.deepEqual([await deleted.count(), await page.locator('#editPositionNote').isVisible()], [0, false]);
 }, { width: 390, height: 844 }));
 
 test('the visible chromatograms can be saved as a sharp image', () => withPage(async page => {

@@ -137,6 +137,14 @@ test('the alignment follows tabs, both read FASTAs, manual edits, and new analys
   const saved = await exportAs(page, 'Download variants (.tsv)');
   assert.match(saved.name, /high-confidence-consensus-edited-vs-Pasted_reference\.tsv$/);
 
+  // A deleted base shifts the edited FASTA. The traces still open the same bases.
+  await page.locator('#deleteBase').click();
+  assert.deepEqual((await rows(page))[1], [`${strict[149]} deleted`, '350', 'Not in the reads']);
+  assert.deepEqual(await fastaBases(page), [101, 149, 201, 279]);
+  await page.locator('#referenceDifferences button').nth(2).click();
+  assert.match(await page.locator('#traceReviewLabel').textContent(), new RegExp(`^High confidence: consensus base 202 \\(${strict[201]}\\)\n`));
+  await page.getByRole('button', { name: 'Back to result ↓' }).click();
+
   await rerun(page);
   assert.equal(await page.locator('#referenceName').textContent(), 'Pasted reference');
   assert.equal((await rows(page)).length, 3, 'The new result is aligned to the same reference, without the old edit.');

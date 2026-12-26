@@ -2,7 +2,7 @@
 // Kept DOM-free so Node's built-in test runner can verify it.
 import { extractCleanFasta, isChromatogramName, withoutExtension, wrapFastaSeq } from './sequtils.js';
 import { assemblyOutputView, outputConflictSites, primerTrimRepeatsFullMerge, mixedSignals } from './results.js';
-import { OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
+import { DELETED, OUTPUT_KEYS, READ_DIRECTIONS, RESULT_LABELS, outputFasta, outputName, outputReport, tsvTable } from './outputs.js';
 import { compareToReference } from './reference.js';
 import { readCalls } from './evidence.js';
 import { identityPercent, isVariant, matchPercent, referenceDifferencesTsv, unalignedBases } from './referenceReport.js';
@@ -385,7 +385,7 @@ export function batchFiles(samples, {
       addRecord(combinedPath(id, validated), header(id), data);
     }
     const { id: comparedId, comparison, unaligned } = (reference && result && compare(sample)) || {};
-    if (comparison) comparisons.push({ name: header(comparedId), reference, comparison, calls: readCalls(result, comparedId) });
+    if (comparison) comparisons.push({ name: header(comparedId), reference, comparison, calls: readCalls(result, comparedId, edits.get(comparedId)) });
 
     const [first, second] = sample.reads;
     const analysis = result?.analysis;
@@ -419,7 +419,7 @@ export function batchFiles(samples, {
       manual_edits: facts.edits ? Object.fromEntries([...edits].filter(([, changes]) => changes.size).map(([id, changes]) => {
         const { seq } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
         return [RESULT_LABELS[id], [...changes].sort(([a], [b]) => a - b)
-          .map(([position, base]) => ({ position, automatic_base: seq[position - 1], exported_base: base }))];
+          .map(([position, base]) => ({ position, automatic_base: seq[position - 1], exported_base: base === DELETED ? null : base }))];
       })) : undefined,
       request_id: analysis?.request_id,
       analyzed_at: analysis?.created_at,

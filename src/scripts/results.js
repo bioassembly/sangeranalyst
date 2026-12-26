@@ -1,3 +1,4 @@
+import { DELETED } from './outputs.js';
 import { baseCodes, extractCleanFasta } from './sequtils.js';
 
 const READ_ROW = /^(forward|reverse(?:_rc)?)(\s+\d+\s+)([ACGTNRYKMSWBDHV-]+)(\s+\d+\s*)$/i;
@@ -504,31 +505,43 @@ function conflictButton(markup, site, index) {
   return `<button type="button" class="conflict-base" data-conflict-index="${index}" title="Inspect consensus base ${site.position} in chromatograms" aria-label="Inspect consensus base ${site.position}: forward ${site.forwardBase}, reverse ${site.reverseBase}">${markup}</button>`;
 }
 
-// Add trace navigation without changing sequence text or the clean FASTA export.
-export function renderConsensusHtml(fasta, sites = [], uncalled = [], { read = false, mixed = false, edits } = {}) {
+// Add trace navigation without changing sequence text or the clean FASTA export. Positions count the
+// bases of the `automatic` sequence. A deleted base is a button without text whose letter comes from
+// the stylesheet, so a manual selection copies the same sequence as the export.
+export function renderConsensusHtml(fasta, sites = [], uncalled = [], { read = false, mixed = false, edits, automatic = '' } = {}) {
   const byPosition = new Map(sites.map((site, index) => [site.position, { site, index }]));
   const uncalledIndices = new Map(uncalled.map((site, index) => [site.position, index]));
   let position = 0;
+  const renderDeleted = () => {
+    let markup = '';
+    while (edits?.get(position + 1) === DELETED) {
+      const action = `Review deleted base ${++position}`;
+      markup += `<button type="button" class="trace-base deleted-base" data-consensus-position="${position}"
+        data-base="${automatic[position - 1]}" title="${action}" aria-label="${action}"></button>`;
+    }
+    return markup;
+  };
+  const renderBase = base => {
+    const conflict = byPosition.get(++position);
+    const edited = edits?.has(position);
+    const className = edited ? 'manual-base' : base === 'N' ? 'uncalled' : /[RYKMSWBDHV]/.test(base) ? 'amb' : '';
+    const markup = className ? `<span class="${className}">${base}</span>`
+      : conflict ? `<span class="aln-mismatch">${base}</span>` : base;
+    if (read && className) return `<button type="button" class="trace-base" data-read-position="${position}"
+        title="View ${base} at FASTA base ${position} in the chromatogram" aria-label="View ${base} at FASTA base ${position}">${markup}</button>`;
+    if (conflict) return conflictButton(markup, conflict.site, conflict.index);
+    const index = uncalledIndices.get(position);
+    if (edited || (mixed && className === 'amb')) {
+      const action = edited ? `Review edited base ${position}` : `Inspect mixed base ${base} at consensus base ${position}`;
+      return `<button type="button" class="trace-base" data-consensus-position="${position}"
+        title="${action}" aria-label="${action}">${markup}</button>`;
+    }
+    return index === undefined ? markup : `<button type="button" class="uncalled-base" data-uncalled-index="${index}"
+        title="Inspect uncalled base ${position} in chromatograms" aria-label="Inspect uncalled consensus base ${position}">${markup}</button>`;
+  };
   return String(fasta || '').split('\n').map(line => {
     if (!/^[ACGTNRYKMSWBDHV]+$/i.test(line)) return escapeHtml(line);
-    return [...line].map(base => {
-      const conflict = byPosition.get(++position);
-      const edited = edits?.has(position);
-      const className = edited ? 'manual-base' : base === 'N' ? 'uncalled' : /[RYKMSWBDHV]/.test(base) ? 'amb' : '';
-      const markup = className ? `<span class="${className}">${base}</span>`
-        : conflict ? `<span class="aln-mismatch">${base}</span>` : base;
-      if (read && className) return `<button type="button" class="trace-base" data-read-position="${position}"
-        title="View ${base} at FASTA base ${position} in the chromatogram" aria-label="View ${base} at FASTA base ${position}">${markup}</button>`;
-      if (conflict) return conflictButton(markup, conflict.site, conflict.index);
-      const index = uncalledIndices.get(position);
-      if (edited || (mixed && className === 'amb')) {
-        const action = edited ? `Review edited base ${position}` : `Inspect mixed base ${base} at consensus base ${position}`;
-        return `<button type="button" class="trace-base" data-consensus-position="${position}"
-        title="${action}" aria-label="${action}">${markup}</button>`;
-      }
-      return index === undefined ? markup : `<button type="button" class="uncalled-base" data-uncalled-index="${index}"
-        title="Inspect uncalled base ${position} in chromatograms" aria-label="Inspect uncalled consensus base ${position}">${markup}</button>`;
-    }).join('');
+    return [...line].map(base => renderDeleted() + renderBase(base)).join('') + renderDeleted();
   }).join('\n');
 }
 

@@ -28,7 +28,7 @@ https://bioassembly.github.io/sangeranalyst
 - **Multiple samples.** Turn on **Multiple samples** and add up to 96 samples as files or a folder. Forward and reverse files are paired by name. Review each sample and download all results as one ZIP.
 - **Reference alignment.** Paste or upload a reference below the results to get the identity and a list of variants. Each variant shows whether both reads agree and opens the chromatograms at that base. In a batch, one reference checks all assembled samples and single reads.
 - **Manual read ranges.** Open **Manual trimming** above the chromatograms and slide either blue edge to adjust the kept bases. Drag elsewhere on a trace to pan. **Reset Trimming Regions** restores Mott trimming.
-- **Consensus edits.** Open **Edit consensus bases** below a consensus FASTA. Choose a position to see the calls and scores of both reads, then replace the base or restore the automatic call. Copy, download, and BLAST use the edited FASTA. The analysis report lists the changes alongside the original evidence.
+- **Consensus edits.** Open **Edit consensus bases** below a consensus FASTA. Choose a position to see the calls and scores of both reads, then replace or delete the base, or restore the automatic call. Copy, download, and BLAST use the edited FASTA. A deleted base stays visible in the page, crossed out. The analysis report lists the changes alongside the original evidence.
 - **Final read alignment** — consensus tabs bring together the final FASTA, alignment, and exports, with mismatch, gap, mixed-base, and `N` highlighting. Select a conflict or an `N` to open the traces at this base, with the call and score of each read above them.
 - **Read-coverage maps** — forward and reverse reads share a full-merge coordinate axis. Red boundaries show the region used for consensus, while shading marks excluded regions. Coloured markers identify mismatches, mixed bases, and `NNNN`; white gaps appear only on the affected read.
 - **Primer-binding visualization** — below the primer-trimmed FASTA, the map shows primer sites, gaps, mismatches, and the retained span. Single-read maps use the original chromatogram positions. Paired maps use Full Merge positions.
@@ -106,6 +106,8 @@ Each read tab shows **Primary calls** in the original read orientation. It uses 
 The shared **Secondary-peak detection** section follows the selected tab's sequence positions. It distinguishes a completed screen with no detected peaks from partial coverage and unavailable screening. Use the peak picker or a peak marker to inspect the original `.ab1` signal. Changing trimming or the peak threshold updates the trace preview. Run **Analyze** again to update the FASTAs and reports.
 
 Secondary peaks do not automatically produce mixed-base consensus calls. IUPAC ambiguity codes are used when both reads meet the quality threshold and disagree, and a secondary peak supports the same base pair. When the reads agree on a base and both show the same secondary peak, the consensus keeps the agreed base and **With ambiguity codes** adds the second one. A peak in only one read is often noise, so it stays in the peak table. The demo can therefore show a secondary peak without an IUPAC ambiguity code in its consensus.
+
+**A gap in the alignment** means that only one read has a base there. The tool never removes this base. It stays in the consensus if its own score reaches the minimum, otherwise it is `N`. Click the gap to compare both chromatograms. If the base is extra, open **Edit consensus bases** and click **Delete base**, because an extra base shifts the reading frame.
 
 **Double peaks continue through .ab1 bases …** means that a read shows more than one sequence from there on, or that its peaks are not well separated. The FASTA still lists one base per position, so check that part in the chromatogram before you use it. The report of the read suggests a follow-up test. The warning never changes a base.
 
@@ -209,7 +211,7 @@ The earlier milestones are based on the commit history. The `v1.3.0` tag identif
 | `1.1.0` | `c74f0a1` | Interactive chromatograms, peak inspection, and coverage maps. |
 | `1.2.0` | `2682f69` | Assembly evidence, links to original trace bases, prefilled BLAST, and single-site primer matching. |
 | `1.3.0` | `v1.3.0` | Single-read analysis, read FASTAs, manual trimming, consensus edits, and a reset for analysis settings. |
-| Next | | Batch analysis, reference alignment, mixed bases confirmed by both reads, warnings about mixed reads, chromatogram images, and traces aligned like the analysis. |
+| Next | | Batch analysis, reference alignment, mixed bases confirmed by both reads, warnings about mixed reads, chromatogram images, traces aligned like the analysis, and a delete button in the consensus editor. |
 
 ---
 

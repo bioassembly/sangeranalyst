@@ -1,6 +1,6 @@
 // What each read shows at a base of an output, so that a difference from a reference
 // can be judged before its trace is opened. Kept DOM-free, like results.js.
-import { OUTPUT_KEYS, READ_DIRECTIONS } from './outputs.js';
+import { DELETED, OUTPUT_KEYS, READ_DIRECTIONS, deletedPositions } from './outputs.js';
 import { columnType, reverseComplement } from './reference.js';
 import { assemblyReadCalls } from './results.js';
 
@@ -15,9 +15,10 @@ export function readFastaWindow(result, id) {
 /**
  * Calls of each read for every base of an output, as { forward, reverse }. A read tab has only
  * its own read. A call is { base, phred }. Its base is '-' at a gap, and the call is null where
- * the read does not reach.
+ * the read does not reach. With manual edits, the calls follow the edited FASTA, and `deleted`
+ * holds what the read has at the deleted bases before this one.
  */
-export function readCalls(result, target) {
+export function readCalls(result, target, edits) {
   const id = target.replace(/Mixed$/, ''), direction = READ_DIRECTIONS[id];
   const phredAt = (read, position) => result.baseCalls?.[read]?.qual?.[position - 1] ?? null;
   if (direction) {
@@ -29,10 +30,26 @@ export function readCalls(result, target) {
   }
   const rows = result.alignment && assemblyReadCalls(result.alignment, OUTPUT_KEYS[id]);
   return rows && Object.fromEntries(Object.entries(rows).map(([read, calls]) =>
-    [read, calls.map(call => call && { base: call.base, phred: call.position ? phredAt(read, call.position) : null })]));
+    [read, skipDeleted(calls.map(call => call && { base: call.base, phred: call.position ? phredAt(read, call.position) : null }), edits)]));
 }
 
 const isBase = call => call && call.base !== '-';
+
+function skipDeleted(calls, edits) {
+  if (!deletedPositions(edits).length) return calls;
+  const kept = [];
+  let deleted = [];
+  for (const [i, call] of calls.entries()) {
+    if (edits.get(i + 1) === DELETED) {
+      if (isBase(call)) deleted.push(call);
+      continue;
+    }
+    kept.push(call && deleted.length ? { ...call, deleted } : call);
+    deleted = [];
+  }
+  return kept;
+}
+
 const lettersOf = calls => calls.map(({ base }) => base).join('');
 function lowestPhred(calls) {
   const lowest = Math.min(...calls.map(({ phred }) => phred ?? Infinity));
@@ -67,26 +84,32 @@ export function differenceEvidence({ reference, observed, sequenceStart, sequenc
   const orient = bases => comparison.reversed ? reverseComplement(bases) : bases;
   // The place in the FASTA as zero-based columns. A deletion lies before column `start`.
   const start = observed ? sequenceStart - 1 : sequenceStart, end = observed ? sequenceEnd : start;
-  const listed = orient(observed || reference);
-  let from = start, to = end, shared = '';
-  if (!observed || !reference) {
-    // If the reads agree, they show what an inserted N, ambiguity code, or edited base stands for.
-    const calledAt = column => [...new Set(Object.values(calls).map(list => list[column]).filter(isBase).map(call => call.base))];
-    const unit = [...listed].map((base, i) => {
-      const called = observed ? calledAt(start + i) : [];
-      return called.length === 1 ? called[0] : base;
-    });
+  const listed = orient(observed || reference), sameLength = Boolean(observed && reference);
+  // If the reads agree, they show what an inserted N, ambiguity code, or edited base stands for.
+  const calledAt = column => [...new Set(Object.values(calls).map(list => list[column]).filter(isBase).map(call => call.base))];
+  const unit = [...listed].map((base, i) => {
+    const called = observed ? calledAt(start + i) : [];
+    return called.length === 1 ? called[0] : base;
+  });
+  const expected = column => unit.at((column - start) % unit.length);
+  let from = start, to = end;
+  if (!sameLength) {
     // In a repeat, the gap of a read can be anywhere, so look at the whole repeat.
-    const expected = column => unit.at((column - start) % unit.length), pairAt = pairedBases(comparison);
     // An N or an ambiguity code does not end a repeat that goes on in the reference.
-    const repeats = column => {
+    const pairAt = pairedBases(comparison), repeats = column => {
       const [base, wanted] = pairAt(column);
       return base === expected(column) || (wanted === expected(column) && columnType(wanted, base) !== 'substitution');
     };
     while (repeats(from - 1)) from--;
     while (repeats(to)) to++;
-    shared = Array.from({ length: start - from + to - end }, (_, i) => expected(from + i)).join('');
   }
+  const shared = Array.from({ length: start - from + to - end }, (_, i) => expected(from + i)).join('');
+  // Deleted bases before a column. At the far ends of a repeat, they have to continue it.
+  const deletedAt = (list, column) => {
+    const bases = list[column]?.deleted ?? [];
+    const first = column === from && from < start ? from - bases.length : column === to && to > end ? to : null;
+    return first === null || bases.every(({ base }, i) => base === expected(first + i)) ? bases : [];
+  };
   const fits = (base, i) => columnType(base, listed[i]) !== 'substitution';
 
   return Object.fromEntries(Object.entries(calls).map(([read, list]) => {
@@ -100,11 +123,13 @@ export function differenceEvidence({ reference, observed, sequenceStart, sequenc
         differs: columns.some((call, i) => isBase(call) && !fits(call.base, i)),
       } : null];
     }
-    const own = lettersOf(found);
-    const bases = extraBases(own, shared, start - from) ?? (own.length === region.length ? lettersOf(columns) : own.slice(shared.length));
+    const present = sameLength ? found
+      : [...region.flatMap((call, i) => [...deletedAt(list, from + i), ...(isBase(call) ? [call] : [])]), ...deletedAt(list, to)];
+    const own = lettersOf(present), likeFasta = found.length === region.length && present.length === region.length;
+    const bases = extraBases(own, shared, start - from) ?? (likeFasta ? lettersOf(columns) : own.slice(shared.length));
     const beside = [list.slice(0, from).findLast(isBase), list.slice(to).find(isBase)].filter(Boolean);
     return [read, {
-      bases: orient(bases), phred: lowestPhred(bases ? found : [...found, ...beside]), partly: false,
+      bases: orient(bases), phred: lowestPhred(bases ? present : [...present, ...beside]), partly: false,
       differs: bases.length !== observed.length || ![...bases].every(fits),
     }];
   }));

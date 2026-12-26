@@ -495,9 +495,11 @@ test('manual edits stay with their sample and reach the ZIP', () => withPage(asy
   await page.getByLabel('FASTA position').fill('2');
   await page.getByLabel('Use base').selectOption('R');
   await button(page, 'Apply base').click();
-  const edited = `${strict(1)[0]}R${strict(1).slice(2)}`;
+  await page.getByLabel('FASTA position').fill('6');
+  await button(page, 'Delete base').click();
+  const edited = `${strict(1)[0]}R${strict(1).slice(2, 5)}${strict(1).slice(6)}`;
   assert.equal(await shown(), edited);
-  assert.match(await row(page, 'P1').textContent(), /1 edit/);
+  assert.match(await row(page, 'P1').textContent(), /2 edits/);
 
   await button(page, 'Open the next sample').click();
   await showing(strict(2));
@@ -505,17 +507,18 @@ test('manual edits stay with their sample and reach the ZIP', () => withPage(asy
   assert.equal(await button(page, 'Open the next sample').isDisabled(), true);
   await button(page, 'Open the previous sample').click();
   await showing(edited);
-  assert.equal(await page.locator('#consensusEditor summary').textContent(), 'Edit consensus bases (1 changed)');
+  assert.equal(await page.locator('#consensusEditor summary').textContent(), 'Edit consensus bases (2 changed)');
+  assert.equal(await button(page, 'Review deleted base 6').count(), 1);
 
   const single = await download(page, page.locator('.download-fasta-btn[data-target="strict"]'));
   const { files, summary } = await downloadZip(page);
   assert.equal(single.name, 'SangerAnalyst-P1_27F-high-confidence-consensus-edited.fasta');
   assert.equal(files[`samples/P1/${single.name}`].split('\n').slice(1).join(''), edited);
-  assert.match(files[`samples/P1/${single.name.replace('.fasta', '.txt')}`], /# Manual FASTA edits.*\n# 2\t[ACGT]\tR\n$/);
+  assert.match(files[`samples/P1/${single.name.replace('.fasta', '.txt')}`], /# Manual FASTA edits.*\n# 2\t[ACGT]\tR\n# 6\t[ACGT]\tdeleted\n$/);
   assert.deepEqual(records(files['high-confidence-consensus.fasta']), {
     'P1 high-confidence-consensus edited': edited, 'P2 high-confidence-consensus': strict(2),
   });
-  assert.deepEqual(summary.map(line => line.manual_edits), ['1', '']);
+  assert.deepEqual(summary.map(line => line.manual_edits), ['2', '']);
   await button(page, 'Back to samples ↑').click();
   assert.equal(await button(page, 'Open P1').evaluate(el => el === document.activeElement), true);
 
@@ -528,7 +531,7 @@ test('manual edits stay with their sample and reach the ZIP', () => withPage(asy
   await page.getByRole('button', { name: 'Analyze 2 samples' }).click();
   assert.deepEqual(questions, Array(2).fill('This removes your manual edits in 1 sample. Continue?'));
   await page.locator('#mottCutoff').fill('0.1');
-  assert.match(await row(page, 'P1').textContent(), /1 edit/);
+  assert.match(await row(page, 'P1').textContent(), /2 edits/);
   answer = true;
   await page.locator('#mottCutoff').fill('0.2');
   await page.getByRole('button', { name: 'Analyze 2 samples' }).click();

@@ -1,6 +1,7 @@
 // "Align to a reference" below the result tabs. The reference stays in this page,
 // survives new analyses, and never changes a result.
 import { readCalls } from './evidence.js';
+import { automaticPosition } from './outputs.js';
 import { compareToReference, parseReference } from './reference.js';
 import {
   comparisonNotes, describeAligned, describeVerdict, referenceDifferencesTsv, referenceReportText,
@@ -27,10 +28,10 @@ function differenceTable(differences, item) {
 }
 
 /**
- * inspect(tab, position, base, button) opens a FASTA base in the chromatograms,
- * download(text, filename) saves a file, and onChange(reference) follows the chosen
- * reference. show() receives the sequences of the selected tab as
- * { tab, result, warning, sequences: [{ target, label, name, sequence }] }.
+ * inspect(tab, position, base, button) opens a base of the automatic FASTA in the
+ * chromatograms, download(text, filename) saves a file, and onChange(reference) follows
+ * the chosen reference. show() receives the sequences of the selected tab as
+ * { tab, result, warning, sequences: [{ target, label, name, sequence, edits }] }.
  */
 export function attachReferencePanel({ inspect, download, onChange }) {
   const section = byId('referenceSection'), form = byId('referenceForm'), textInput = byId('referenceText'), fileInput = byId('referenceFile');
@@ -69,7 +70,7 @@ export function attachReferencePanel({ inspect, download, onChange }) {
       return;
     }
     const { result, warning } = selection;
-    shown = { ...chosen, reference, comparison, result, warning, calls: readCalls(result, chosen.target) };
+    shown = { ...chosen, reference, comparison, result, warning, calls: readCalls(result, chosen.target, chosen.edits) };
     render(shown);
   }
 
@@ -160,7 +161,7 @@ export function attachReferencePanel({ inspect, download, onChange }) {
     const button = event.target.closest('[data-sequence-position]');
     if (!button || !shown) return;
     const position = Number(button.dataset.sequencePosition);
-    inspect(selection.tab, position, shown.sequence[position - 1], button);
+    inspect(selection.tab, automaticPosition(position, shown.edits), shown.sequence[position - 1], button);
   });
 
   function save(build, extension) {

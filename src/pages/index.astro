@@ -314,11 +314,12 @@ const readTabs = [
                 </select>
               </label>
               <button type="submit" class="result-btn result-btn-primary" id="applyBaseEdit">Apply base</button>
+              <button type="button" class="result-btn" id="deleteBase">Delete base</button>
               <button type="button" class="result-btn" id="restoreBase">Restore base</button>
               <button type="button" class="result-btn" id="viewEditTraces">View chromatograms ↑</button>
             </div>
             <p class="small" id="editBaseEvidence" role="status"></p>
-            <p class="small">Edits apply to this FASTA.</p>
+            <p class="small">Edits apply to this FASTA.<span id="editPositionNote" hidden> Positions still count deleted bases.</span></p>
           </form>
         </details>
         <div class="result-tabs" role="tablist" aria-label="Analysis outputs">

@@ -14,7 +14,7 @@ import {
   normalizePrimer,
 } from './sequtils.js';
 import { createRunState, sampleSlug } from './runstate.js';
-import { OUTPUT_KEYS, READ_DIRECTIONS, outputFasta, outputName, outputReport } from './outputs.js';
+import { DELETED, OUTPUT_KEYS, READ_DIRECTIONS, deletedPositions, outputFasta, outputName, outputReport } from './outputs.js';
 import { attachBatchPanel } from './batchPanel.js';
 import { readCalls, readFastaWindow } from './evidence.js';
 import { describeEvidence } from './referenceReport.js';
@@ -591,9 +591,10 @@ const consensusEditor = document.getElementById('consensusEditor');
 const editForm = document.getElementById('editConsensusForm');
 const editPosition = document.getElementById('editBasePosition');
 const editValue = document.getElementById('editBaseValue');
+const deleteBase = document.getElementById('deleteBase');
 const restoreBase = document.getElementById('restoreBase');
 const viewEditTraces = document.getElementById('viewEditTraces');
-const validBases = new Set(['A', 'C', 'G', 'T', ...baseCodes.map(([base]) => base)]);
+const validBases = new Set(['A', 'C', 'G', 'T', DELETED, ...baseCodes.map(([base]) => base)]);
 let editorOutput = null;
 
 function resultFasta(result, id) {
@@ -613,7 +614,7 @@ function editContext() {
   if (!Number.isSafeInteger(position) || position < 1 || position > seq.length) return null;
   const site = assemblyTraceSite(result.alignment, OUTPUT_KEYS[editorOutput], position)
     ?? resultTraceViews.get(editorOutput)?.rows.find(row => row.position === position);
-  return { position, automatic: seq[position - 1], site };
+  return { position, automatic: seq[position - 1], edited: manualEdits.get(editorOutput)?.get(position), length: seq.length, site };
 }
 
 function markFastaPosition(id, position) {
@@ -621,17 +622,35 @@ function markFastaPosition(id, position) {
   const fasta = document.getElementById(id);
   const previous = fasta.querySelector('.fasta-selected-base');
   if (previous?.dataset.fastaPosition === String(position)) return;
-  if (previous) {
+  if (previous?.matches('.deleted-base')) {
+    previous.classList.remove('fasta-selected-base');
+    delete previous.dataset.fastaPosition;
+  } else if (previous) {
     const parent = previous.parentNode;
     previous.replaceWith(previous.textContent);
     parent.normalize();
   }
   if (!position) return;
 
-  // Count bases across FASTA lines, skipping the header and line breaks.
+  const select = mark => {
+    mark.classList.add('fasta-selected-base');
+    mark.dataset.fastaPosition = String(position);
+    const { top, bottom } = mark.getBoundingClientRect();
+    const bounds = fasta.getBoundingClientRect();
+    if (top < bounds.top + 4 || bottom > bounds.bottom - 4) {
+      fasta.scrollTop += (top + bottom - bounds.top - bounds.bottom) / 2;
+    }
+  };
+  const deleted = fasta.querySelector(`.deleted-base[data-consensus-position="${position}"]`);
+  if (deleted) {
+    select(deleted);
+    return;
+  }
+
+  // Count bases across FASTA lines, skipping the header and line breaks. Deleted bases have no text.
   const text = fasta.textContent;
   let offset = text.indexOf('\n') + 1;
-  for (let base = 1; offset < text.length; offset++) {
+  for (let base = 1 + deletedPositions(manualEdits.get(id)).filter(at => at < position).length; offset < text.length; offset++) {
     if (text[offset] === '\n') continue;
     if (base === position) break;
     base++;
@@ -644,19 +663,11 @@ function markFastaPosition(id, position) {
       offset -= node.length;
       continue;
     }
-    const mark = document.createElement('span');
-    mark.className = 'fasta-selected-base';
-    mark.dataset.fastaPosition = String(position);
-    const range = document.createRange();
+    const mark = document.createElement('span'), range = document.createRange();
     range.setStart(node, offset);
     range.setEnd(node, offset + 1);
     range.surroundContents(mark);
-
-    const { top, bottom } = mark.getBoundingClientRect();
-    const bounds = fasta.getBoundingClientRect();
-    if (top < bounds.top + 4 || bottom > bounds.bottom - 4) {
-      fasta.scrollTop += (top + bottom - bounds.top - bounds.bottom) / 2;
-    }
+    select(mark);
     return;
   }
 }
@@ -672,25 +683,27 @@ function describeCalls(id, position) {
 
 function updateBaseEditor() {
   const context = editContext();
-  const edits = manualEdits.get(editorOutput);
+  const edits = manualEdits.get(editorOutput), deletions = deletedPositions(edits).length;
   const active = Boolean(editorOutput && !busy && runState.isFresh());
-  const edited = edits?.get(context?.position);
   markFastaPosition(editorOutput, active && consensusEditor.open ? context?.position : null);
   editPosition.disabled = !active;
   editValue.disabled = !active || !context;
   document.getElementById('applyBaseEdit').disabled = !active || !context;
-  restoreBase.disabled = !active || !edited;
+  // A FASTA needs at least one base.
+  deleteBase.disabled = !active || !context || context.edited === DELETED || deletions + 1 >= context.length;
+  restoreBase.disabled = !active || !context?.edited;
   viewEditTraces.disabled = !active || !(context?.site?.forwardPosition || context?.site?.reversePosition);
   consensusEditor.querySelector('summary').textContent = edits?.size ? `Edit consensus bases (${edits.size} changed)` : 'Edit consensus bases';
+  document.getElementById('editPositionNote').hidden = !deletions;
   const evidence = document.getElementById('editBaseEvidence');
   if (!context) {
     evidence.textContent = active ? 'Enter a position in this FASTA.' : '';
     return;
   }
-  const { automatic, position } = context, calls = describeCalls(editorOutput, position);
-  editValue.value = edited ?? automatic;
+  const { automatic, edited, position } = context, calls = describeCalls(editorOutput, position);
+  editValue.value = edited && edited !== DELETED ? edited : automatic;
   evidence.textContent = [`Automatic base: ${automatic}.`, calls && `Forward read: ${calls.forward}. Reverse read: ${calls.reverse}.`,
-    edited && `Exported base: ${edited}.`].filter(Boolean).join(' ');
+    edited && (edited === DELETED ? 'Deleted from the exported FASTA.' : `Exported base: ${edited}.`)].filter(Boolean).join(' ');
 }
 
 function showBaseEditor(id) {
@@ -735,11 +748,14 @@ editForm.addEventListener('submit', event => {
   event.preventDefault();
   saveBaseEdit(editValue.value);
 });
+deleteBase.addEventListener('click', () => saveBaseEdit(DELETED));
 restoreBase.addEventListener('click', () => saveBaseEdit(editContext()?.automatic));
 viewEditTraces.addEventListener('click', () => {
   if (busy || !runState.isFresh()) return;
   const context = editContext();
-  if (context?.site) inspectResultBase(editorOutput, { ...context.site, base: editValue.value }, viewEditTraces);
+  if (!context?.site) return;
+  const base = context.edited === DELETED ? `${context.automatic}, deleted` : editValue.value;
+  inspectResultBase(editorOutput, { ...context.site, base }, viewEditTraces);
 });
 
 // ==================== REFERENCE COMPARISON ===================
@@ -758,6 +774,7 @@ function showReferenceComparison(id) {
   const sequences = [id, `${id}Mixed`].filter(target => OUTPUT_KEYS[target]).map(target => ({
     target, label: target !== id ? 'With ambiguity codes' : READ_DIRECTIONS[id] ? 'Primary calls' : 'Consensus',
     name: outputName(result, target, manualEdits.get(target)), sequence: extractCleanFasta(resultFasta(result, target)).seq,
+    edits: manualEdits.get(target),
   })).filter(({ sequence }, i, [primary]) => sequence && (i === 0 || sequence !== primary.sequence));
   const rejected = result.overlapPassed === false && !READ_DIRECTIONS[id];
   referencePanel.show({ tab: id, result, sequences,
@@ -908,8 +925,8 @@ async function readPrimer(target) {
 function renderConsensusFasta(id, result) {
   const view = resultTraceViews.get(id);
   const seqEl = document.getElementById(id);
-  const fasta = resultFasta(result, id);
-  seqEl.innerHTML = fasta ? renderConsensusHtml(fasta, view.rows, view.uncalled, { edits: manualEdits.get(id) }) : '';
+  const fasta = resultFasta(result, id), { seq: automatic } = extractCleanFasta(result.outputs[OUTPUT_KEYS[id]]);
+  seqEl.innerHTML = fasta ? renderConsensusHtml(fasta, view.rows, view.uncalled, { edits: manualEdits.get(id), automatic }) : '';
   if (id === 'strict' && !fasta) seqEl.textContent = 'No high-confidence consensus sequence could be made.';
   seqEl.hidden = !fasta && id !== 'strict';
 }
@@ -1052,7 +1069,8 @@ resultsBox.addEventListener('click', event => {
     const position = Number(button.dataset.consensusPosition);
     const site = assemblyTraceSite(runState.result.alignment, OUTPUT_KEYS[id], position);
     if (site?.forwardPosition || site?.reversePosition) {
-      inspectResultBase(id, { ...site, base: button.textContent }, button);
+      const { base: deleted } = button.dataset;
+      inspectResultBase(id, { ...site, base: deleted ? `${deleted}, deleted` : button.textContent }, button);
     } else if (editorOutput === id) {
       consensusEditor.open = true;
       editPosition.value = position;
