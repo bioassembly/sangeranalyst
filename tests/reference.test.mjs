@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { MAX_REFERENCE_BASES, compareToReference, parseReference, reverseComplement } from '../src/scripts/reference.js';
+import { MAX_REFERENCE_BASES, beatsChance, compareToReference, parseReference, reverseComplement } from '../src/scripts/reference.js';
 import { computeMottTrimWindow, parseABIF } from '../src/scripts/traceviewer.js';
 
 const CODES = { R: 'AG', Y: 'CT', S: 'CG', W: 'AT', K: 'GT', M: 'AC', B: 'CGT', D: 'AGT', H: 'ACT', V: 'ACG' };
@@ -286,6 +286,15 @@ test('unrelated, repetitive, and uncalled sequences do not match', () => {
     assert.equal(compare(dna(200) + repeat.repeat(25) + dna(200), dna(500) + repeat.repeat(25) + dna(500)), null, `shared ${repeat} repeat`);
   }
   for (const sequence of ['', 'N'.repeat(300), 'ACGTACGTAC']) assert.equal(compare(sequence, dna(1000)), null);
+});
+
+test('bases that agree less often than chance are no evidence', () => {
+  const { pick } = random(7);
+  const row = letters => [...'ACGTTGCAAGCTC', ...Array.from({ length: 320 }, () => pick(letters))];
+  const reference = row('AC'), sequence = row('GT');
+  assert.equal(reference.filter((base, i) => base === sequence[i]).length, 13);
+  assert.equal(beatsChance({ reference, sequence }, 1), false);
+  assert.equal(beatsChance({ reference, sequence: reference }, 1e9), true);
 });
 
 test('a sequence is found in the longest reference, and near-identical copies are flagged', () => {

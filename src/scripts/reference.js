@@ -311,6 +311,7 @@ function evidenceBits({ reference, sequence }) {
     chance += share ** 2;
     if (matched[base]) bits += matched[base] * Math.log2(identity / share);
   }
+  if (!(identity > chance)) return 0; // Bases that agree less often than chance prove nothing, however rare that is.
   if (matches < compared) bits += (compared - matches) * Math.log2((1 - identity) / (1 - chance));
   for (const row of [reference, sequence]) {
     for (const [gap] of row.join('').matchAll(/-+/g)) bits -= BITS_PER_POINT * gapCost(gap.length);

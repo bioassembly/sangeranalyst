@@ -249,6 +249,9 @@ test('placeReads finds short overlaps in both orientations and rejects unrelated
     assert.deepEqual([trusted.orientation, trusted.columns.R.length], ['raw', 700]);
     assert.deepEqual(placeReads(forward, unrelated, [0, 700], [0, 700], 'complement'), { orientation: 'complement', columns: null });
   }
+  // Uncalled bases can line up two reads whose called bases hardly ever agree.
+  const [ac, gt] = ['AC', 'GT'].map((letters, i) => `ACGTTGCAAGCTC${randomBases(320, 3 + i, letters).replace(/./g, 'NN$&')}`);
+  assert.deepEqual(placeReads(ac, revcomp(gt), [0, ac.length], [0, gt.length]), { orientation: 'no_overlap', columns: null });
   assert.deepEqual(placeReads('ACGT', '', [0, 4], [0, 0]), { orientation: 'too_long', columns: null });
 });
 
