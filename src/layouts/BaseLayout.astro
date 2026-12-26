@@ -65,7 +65,7 @@ const jsonLd = {
           name: 'How does SangerAnalyst merge forward and reverse reads?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: "Reads are trimmed with Mott's algorithm, oriented automatically, aligned, and combined into a quality-weighted consensus. Sequencing errors are corrected from the higher-quality strand, and the overlap is statistically validated before the high-confidence consensus is produced.",
+            text: "Reads are trimmed with Mott's algorithm, oriented automatically, aligned, and combined into a quality-weighted consensus. Where the reads differ, the clearly better call wins and a close one becomes N. The overlap is statistically validated before the high-confidence consensus is produced.",
           },
         },
         {
