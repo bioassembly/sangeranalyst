@@ -965,7 +965,7 @@ pre .amb{
 }
 @media (max-width: 640px) {
   .ab1-row { flex-direction: column; align-items: stretch; }
-  .swap-btn { align-self: center; }
+  .swap-btn { align-self: center; transform: rotate(90deg); }
 }
 .drop-hint {
   margin-top: -8px;
