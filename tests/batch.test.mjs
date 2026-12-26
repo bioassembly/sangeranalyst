@@ -438,6 +438,17 @@ test('a primer trim that changes nothing is reported without a second copy of th
   assert.equal(paths.includes('primer-trimmed-consensus.fasta'), false);
   assert.deepEqual(paths.filter(path => /primer-trimmed/.test(path)), ['samples/S1/SangerAnalyst-S1_F-primer-trimmed-consensus.txt']);
   assert.equal(sampleFacts(sample).primerTrimmed, null);
+
+  // The same holds for the mixed bases that both reads show.
+  const mixedFiles = primerTrim => {
+    const mixed = analyzed('S1', { strict: 'ACGT', full: 'ACGTACGT', primerTrim });
+    Object.assign(mixed.result.outputs, {
+      consensus_full_iupac: fasta('Consensus_IUPAC', 'ACGTRCGT'), primer_trim_iupac: fasta('Consensus_primer_trimmed_IUPAC', primerTrim.replace('TA', 'TR')),
+    });
+    return batchFiles([mixed]).map(({ path }) => path).filter(path => /(merge|consensus)-iupac/.test(path));
+  };
+  assert.deepEqual(mixedFiles('ACGTACGT'), ['samples/S1/SangerAnalyst-S1_F-full-merge-iupac.fasta']);
+  assert.deepEqual(mixedFiles('GTACGT'), ['full-merge', 'primer-trimmed-consensus'].map(name => `samples/S1/SangerAnalyst-S1_F-${name}-iupac.fasta`));
 });
 
 test('every exported sequence of a full plate belongs to its own sample', () => {

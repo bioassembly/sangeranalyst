@@ -346,8 +346,8 @@ function sampleFiles({ result, edits }) {
     const changes = edits.get(id);
     const fasta = outputFasta(result, id, changes);
     const name = outputName(result, id, changes);
-    const repeated = id === 'primerTrim' ? primerTrimRepeatsFullMerge(outputs)
-      : mixed && extractCleanFasta(fasta).seq === extractCleanFasta(outputs[OUTPUT_KEYS[id.slice(0, -5)]]).seq;
+    const repeated = (id.startsWith('primerTrim') && primerTrimRepeatsFullMerge(outputs))
+      || (mixed && extractCleanFasta(fasta).seq === extractCleanFasta(outputs[OUTPUT_KEYS[id.slice(0, -5)]]).seq);
     if (fasta && !repeated) files.push({ id, name: `${name}.fasta`, data: fasta, fasta: true });
     if (!mixed) files.push({ id, name: `${name}.txt`, data: outputReport(result, id, changes) });
   }
