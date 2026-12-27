@@ -35,7 +35,11 @@ jobs:
         run: npx playwright-core install --with-deps chromium
 
       - name: Run browser workflow checks
-        run: npm run test:browser
+        run: >-
+          node --test --test-concurrency=1
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=./tests/annotations.mjs --test-reporter-destination=stdout
+          tests/browser/*.test.mjs
 
       - name: Build site
         env:
