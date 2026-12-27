@@ -1,6 +1,6 @@
 # Results interface improvement plan
 
-This document records the earlier interface review. The [README](../README.md) describes the v1.3.0 controls and exports.
+This document records the earlier interface review. The [README](../README.md) describes the v1.4.0 controls and exports.
 
 ## Implemented in this revision
 

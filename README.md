@@ -195,7 +195,7 @@ If you use SangerAnalyst in your work, cite the software using [CITATION.cff](CI
 
 **APA 7**
 
-> Bioassembly. (2026). *SangerAnalyst* (Version 1.3.0) [Computer software]. <https://bioassembly.github.io/sangeranalyst/>
+> Bioassembly. (2026). *SangerAnalyst* (Version 1.4.0) [Computer software]. <https://bioassembly.github.io/sangeranalyst/>
 
 **BibTeX**
 
@@ -204,7 +204,7 @@ If you use SangerAnalyst in your work, cite the software using [CITATION.cff](CI
   author = {{Bioassembly}},
   title = {{SangerAnalyst}},
   year = {2026},
-  version = {1.3.0},
+  version = {1.4.0},
   url = {https://bioassembly.github.io/sangeranalyst/}
 }
 ```
@@ -213,7 +213,7 @@ If you use SangerAnalyst in your work, cite the software using [CITATION.cff](CI
 
 ## Version history
 
-The earlier milestones are based on the commit history. The `v1.3.0` tag identifies the version cited above.
+The earlier milestones are based on the commit history. The `v1.4.0` tag identifies the version cited above.
 
 | Version | Frontend revision | Milestone |
 | --- | --- | --- |
@@ -222,7 +222,7 @@ The earlier milestones are based on the commit history. The `v1.3.0` tag identif
 | `1.1.0` | `c74f0a1` | Interactive chromatograms, peak inspection, and coverage maps. |
 | `1.2.0` | `2682f69` | Assembly evidence, links to original trace bases, prefilled BLAST, and single-site primer matching. |
 | `1.3.0` | `v1.3.0` | Single-read analysis, read FASTAs, manual trimming, consensus edits, and a reset for analysis settings. |
-| Next | | Batch analysis, reference alignment, a consensus that weighs the scores of both reads, mixed bases confirmed by both reads, warnings about mixed reads, chromatogram images, traces aligned like the analysis, and a delete button in the consensus editor. |
+| `1.4.0` | `v1.4.0` | Batch analysis, reference alignment, a consensus that weighs the scores of both reads, mixed bases confirmed by both reads, warnings about mixed reads, chromatogram images, traces aligned like the analysis, and a delete button in the consensus editor. |
 
 ---
 

@@ -482,7 +482,7 @@ test('the versioned citation appears in a matching panel and can be copied', () 
   assert.equal(await how.evaluate(heading => heading.closest('.how').previousElementSibling.id), 'citation');
   assert.equal(await page.locator('footer').getByRole('link', { name: 'Cite SangerAnalyst', exact: true }).count(), 0);
   const citation = page.getByRole('region', { name: 'Cite SangerAnalyst' });
-  const apa = 'Bioassembly. (2026). SangerAnalyst (Version 1.3.0) [Computer software]. https://bioassembly.github.io/sangeranalyst/';
+  const apa = 'Bioassembly. (2026). SangerAnalyst (Version 1.4.0) [Computer software]. https://bioassembly.github.io/sangeranalyst/';
   assert.equal(await citation.locator('#citationApa').textContent(), apa);
   const panelStyle = element => {
     const { backgroundColor, borderRadius, boxShadow, padding } = getComputedStyle(element);
