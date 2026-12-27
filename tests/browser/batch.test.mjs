@@ -143,10 +143,11 @@ async function analyzeAll(page, pattern = /analyzed/) {
   await page.locator('#batchAnalyzeBtn').click();
   await batchStatus(page, pattern);
 }
+// Open an analyzed sample. The title changes at once, the results follow when both files are read.
 async function openSample(page, name) {
   await button(page, `Open ${name}`).click();
   await page.waitForFunction(name => document.querySelector('#batchSampleTitle').textContent.startsWith(`${name} (`)
-    && getComputedStyle(document.querySelector('#traceSection')).display !== 'none', name);
+    && document.querySelector('#results').style.display === 'block', name);
 }
 async function downloadZip(page) {
   const { name, path } = await download(page, button(page, 'Download all (.zip)'));
